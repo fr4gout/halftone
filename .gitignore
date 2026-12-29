@@ -1,0 +1,8 @@
+/target/
+/gen/
+/release/
+# this PC's compiler paths
+/.cargo/
+# built files, except the one the installer needs
+/app/*
+!/app/WebView2Loader.dll

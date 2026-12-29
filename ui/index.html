@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Halftone</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<header data-tauri-drag-region>
+  <div class="from"><canvas id="meter" aria-hidden="true"></canvas><span id="source" role="status"></span></div>
+  <div id="search" role="search">
+    <label class="ask"><span id="glass" aria-hidden="true"></span><input id="ask" role="combobox" aria-expanded="false" aria-controls="answers" aria-label="Search songs" placeholder="what do you want to hear?" autocomplete="off" spellcheck="false" maxlength="200"></label>
+    <button id="clear" aria-label="Clear search"></button>
+    <div id="drop"><ul id="answers" role="listbox" aria-label="Songs"></ul><p id="hint" role="status"></p></div>
+  </div>
+  <div class="win">
+    <nav aria-label="View"><button data-view="home" aria-label="Home" title="Home"></button><button data-view="both" aria-label="Cover and lyrics" title="Cover and lyrics"></button><button data-view="lyrics" aria-label="Lyrics" title="Lyrics"></button><button data-view="cover" aria-label="Cover" title="Cover"></button><button data-view="focus" aria-label="Focus: cover and lyrics, full screen" title="Focus: cover and lyrics, full screen"></button></nav>
+    <button id="gear" aria-label="Settings" title="Settings"></button>
+    <button data-win="minimize" aria-label="Minimize to desktop widget"></button>
+    <button data-win="maximize" aria-label="Maximize"></button>
+    <button data-win="close" aria-label="Close"></button>
+  </div>
+  <canvas id="ripple" aria-hidden="true"></canvas>
+</header>
+<p id="note" role="status"></p>
+<p id="spoken" class="sr" aria-live="off"></p>
+<div id="song"><h1 id="title"></h1><p id="artist"></p></div>
+<main id="home">
+  <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"></p></div>
+  <p id="home-say" role="status"></p>
+  <section id="flow" hidden><div class="name"><h3></h3><div><button id="flow-back" aria-label="Scroll back"></button><button id="flow-on" aria-label="Scroll on"></button></div></div><div class="items"></div></section>
+  <section id="join" hidden><p>Connect Spotify and this page fills with your albums, playlists, top songs and queue. Connect Discord and friends see what you play.</p><div><button class="do" id="join-go">Connect Spotify</button><button class="do" id="join-dc">Connect Discord</button></div></section>
+  <section id="shelves" hidden><h3></h3><div class="items"></div></section>
+  <div class="pair"><section id="repeat-list" hidden><h3></h3><div class="items"></div></section><section id="upnext" hidden><h3>next in queue</h3><div class="items"></div></section></div>
+  <section id="artists" hidden><h3></h3><div class="items"></div></section>
+</main>
+<p id="zen-tip">Point at the cover for controls. Esc to leave.</p>
+<div id="shade"></div>
+<section id="deck" aria-label="Player controls">
+  <button id="cover-key" aria-label="Show cover and lyrics" title="Show cover and lyrics"><canvas id="cover-small" aria-hidden="true"></canvas></button>
+  <h2 id="title2"></h2><p id="artist2"></p>
+  <div class="keys">
+    <button id="shuffle" aria-label="Shuffle"></button>
+    <button id="prev" aria-label="Previous track"></button>
+    <button id="toggle" aria-label="Play or pause"><canvas id="key" aria-hidden="true"></canvas></button>
+    <button id="next" aria-label="Next track"></button>
+    <button id="repeat" aria-label="Repeat"></button>
+  </div>
+  <div class="strip">
+    <time id="elapsed">0:00</time>
+    <div class="track"><canvas id="wave" aria-hidden="true"></canvas><input id="seek" type="range" min="0" step="1" value="0" aria-label="Position in song"><output id="peek" aria-hidden="true"></output></div>
+    <time id="length">0:00</time>
+  </div>
+  <div class="vol" hidden><button id="mute" aria-label="Mute"></button><input id="vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"></div>
+</section>
+<section id="shelf" aria-labelledby="shelf-name"><h2 id="shelf-name"></h2><div id="shelf-rows"></div></section>
+<dialog id="settings" aria-labelledby="settings-name">
+  <div class="top"><h2 id="settings-name">Settings</h2><button id="settings-close" aria-label="Close settings"></button></div>
+  <section><h3>Spotify</h3>
+    <div class="row"><p id="sp-say" role="status"></p><button class="do" id="sp-go"></button></div>
+    <button type="button" id="sp-own">Use your own Spotify app</button>
+    <form id="sp-setup" hidden>
+      <p>One-time setup, about two minutes. Spotify asks for a Premium account here.</p>
+      <ol><li><button type="button" data-open="https://developer.spotify.com/dashboard" data-say="sp-say">Open the Spotify dashboard</button>, create an app and tick Web API and Web Playback SDK.</li>
+      <li>Add this redirect URI: <code id="sp-uri"></code> <button type="button" id="sp-copy">Copy</button></li>
+      <li>Paste the app’s Client ID. It is not a password.</li></ol>
+      <div class="field"><input id="sp-id" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" spellcheck="false"><button class="do">Connect</button></div>
+    </form></section>
+  <section><h3>Discord status</h3>
+    <div class="row"><p id="dc-say" role="status"></p><button class="do" id="dc-go"></button></div>
+    <form id="dc-setup" hidden>
+      <ol><li><button type="button" data-open="https://discord.com/developers/applications" data-say="dc-say">Open the Discord developer page</button> and make an application named Halftone.</li><li>For the icon: use <code>halftone.png</code> (next to Halftone.exe) as its App Icon, and add it again under Rich Presence, Art Assets with the name <code>halftone</code>.</li><li>Paste its Application ID.</li></ol>
+      <div class="field"><input id="dc-id" aria-label="Discord Application ID" placeholder="Application ID" autocomplete="off" inputmode="numeric"><button class="do">Connect</button></div>
+    </form>
+    <div id="dc-more" hidden><label class="row">Show what I play<input type="checkbox" role="switch" id="dc-on"></label><label class="row">Include the live lyric line<input type="checkbox" role="switch" id="dc-words"></label><p style="color:var(--dim)">Seeing Spotify’s own status too? In Discord, open User Settings, Connections, Spotify, and turn off “Display Spotify as your status”.</p></div></section>
+  <section><h3>Music</h3>
+    <label class="row">Suggest songs while music plays<input type="checkbox" role="switch" id="suggest-on"></label>
+    <fieldset class="row"><legend>Without Spotify connected, open songs in</legend><div class="pick"><label><input type="radio" name="playin" value="">what’s playing</label><label><input type="radio" name="playin" value="spotify">Spotify</label><label><input type="radio" name="playin" value="youtube">YouTube Music</label></div></fieldset></section>
+  <section><h3>Desktop widget</h3>
+    <fieldset class="row"><legend>When Halftone is minimized, show it</legend><div class="pick"><label><input type="radio" name="widget" value="desktop">on the desktop</label><label><input type="radio" name="widget" value="top">over every app</label><label><input type="radio" name="widget" value="off">never</label></div></fieldset></section>
+  <section><h3>Lyrics and motion</h3>
+    <div class="row"><span>Lyric timing for this song</span><div class="step"><button data-nudge="-0.1" aria-label="Lyrics later">&#x2212;</button><button data-nudge="0" id="offset" title="Reset to zero"></button><button data-nudge="0.1" aria-label="Lyrics earlier">+</button></div></div>
+    <fieldset class="row"><legend>Camera</legend><div class="pick"><label><input type="radio" name="camera" value="drift">drifting</label><label><input type="radio" name="camera" value="still">still</label></div></fieldset></section>
+  <section><h3>Keys</h3><dl><dt>/</dt><dd>search</dd><dt>space</dt><dd>play or pause</dd><dt>n p</dt><dd>next, previous</dd><dt>s r</dt><dd>shuffle, repeat</dd><dt>← →</dt><dd>5 seconds</dd><dt>↑ ↓</dt><dd>volume (not on home)</dd><dt>m</dt><dd>mute</dd><dt>v</dt><dd>change view</dd><dt>z</dt><dd>focus, only cover and lyrics</dd><dt>f</dt><dd>full screen</dd><dt>[ ]</dt><dd>lyric timing</dd><dt>,</dt><dd>settings</dd></dl></section>
+</dialog>
+<script type="module" src="app.js"></script>

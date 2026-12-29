@@ -1,0 +1,243 @@
+// Shared by the player and the desktop widget: playback state, a steady clock, lyrics, cover art.
+
+const T = globalThis.__TAURI__;
+export const now = { app: '', title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, seekable: false, shuffle: null, repeat: null, cover: -1 };
+export const fft = new Float32Array(48);
+export const lyrics = { state: 'idle', synced: false, lines: [] };
+export const invoke = (cmd, args) => T ? T.core.invoke(cmd, args) : demo?.invoke(cmd, args);
+let demo, base = 0, at = 0, key = '';
+
+/* ---------- lyrics: pure functions, covered by core.test.mjs ---------- */
+
+export function parseLrc(src) {
+  const shift = (+/\[offset:\s*([+-]?\d+)\]/i.exec(src)?.[1] || 0) / 1000;
+  const out = [];
+  for (const row of src.split(/\r?\n/)) {
+    const text = row.replace(/\[[^\]]*\]/g, '').replace(/<\d+:[\d.]+>/g, '').trim();
+    for (const m of row.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g))
+      out.push({ t: Math.max(0, m[1] * 60 + +m[2].replace(':', '.') - shift), text });
+  }
+  out.sort((a, b) => a.t - b.t);
+  // An empty timed line marks where the previous one stops being sung.
+  return out.map((l, i) => ({ ...l, end: out[i + 1]?.t ?? l.t + 6 })).filter(l => l.text);
+}
+
+export const activeLine = (lines, t) => lines.findLastIndex(l => l.t <= t);
+
+const NOISE = /\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|mv|m\/v|explicit|feat|ft)\b[^)\]]*[)\]]/gi;
+export function cleanTrack(title, artist) {
+  title = title.replace(NOISE, '').replace(/\s+-\s+(\d{4} )?remaster(ed)?.*$/i, '').replace(/\s+(feat|ft)\.? .*$/i, '').trim();
+  artist = artist.replace(/\s+-\s+Topic$/i, '').replace(/VEVO$/i, '').trim();
+  // YouTube uploads are usually named "Artist - Title".
+  const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(title);
+  return m ? { artist: m[1], title: m[2] } : { artist, title };
+}
+
+const norm = s => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+export const alike = (a, b) => { a = norm(a); b = norm(b); return !!a && !!b && (a.includes(b) || b.includes(a)); };
+/** Catalogue artwork for a song; the artist has to match too, because a wrong cover is worse than none. */
+export function artMatch(results, title, artist) {
+  return results.find(r => r.artworkUrl100 && alike(r.trackName, title) && alike(r.artistName, artist))?.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb');
+}
+/** A recording the lyrics database lists as having no words. */
+export const isInstrumental = (hits, title, dur) => hits.some(h => h.instrumental && alike(h.trackName, title) && (!dur || Math.abs(h.duration - dur) < 6));
+
+export function bestMatch(hits, title, dur) {
+  const want = norm(title);
+  return hits
+    .filter(h => (h.syncedLyrics || h.plainLyrics) && (norm(h.trackName).includes(want) || want.includes(norm(h.trackName))))
+    .map(h => {
+      const off = dur > 0 ? Math.abs(h.duration - dur) : 0;
+      return { h, score: off + (h.syncedLyrics && off < 20 ? 0 : 1000) };
+    })
+    .sort((a, b) => a.score - b.score)[0]?.h;
+}
+
+/* ---------- lookup ---------- */
+
+const search = q => fetch('https://lrclib.net/api/search?' + new URLSearchParams(q)).then(r => {
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+});
+
+async function loadLyrics(mine) {
+  const set = (state, lines = [], synced = false) => { Object.assign(lyrics, { state, lines, synced }); emit('lyrics'); };
+  set('loading');
+  // Players update the title before the duration, and people skip quickly: let it settle.
+  await new Promise(r => setTimeout(r, 700));
+  if (mine !== key) return;
+  try {
+    const { title, artist } = cleanTrack(now.title, now.artist);
+    let hit = demo?.lyrics();
+    let hits = [];
+    if (!hit) {
+      hits = artist ? await search({ track_name: title, artist_name: artist }) : [];
+      hit = bestMatch(hits, title, now.dur);
+      if (!hit?.syncedLyrics) {
+        hits = [...hits, ...await search({ q: `${artist} ${title}`.trim() })];
+        hit = bestMatch(hits, title, now.dur);
+      }
+    }
+    if (mine !== key) return;
+    if (!hit) return set(isInstrumental(hits, title, now.dur) ? 'instrumental' : 'none');
+    // Synced words for a different-length recording would drift, so fall back to the plain text.
+    const timed = hit.syncedLyrics && (!now.dur || Math.abs(hit.duration - now.dur) < 20);
+    if (timed) return set('ready', parseLrc(hit.syncedLyrics), true);
+    const rows = (hit.plainLyrics || hit.syncedLyrics.replace(/\[[^\]]*\]/g, '')).split('\n').map(s => s.trim()).filter(Boolean);
+    set('ready', rows.map(text => ({ t: 0, end: 0, text })));
+  } catch {
+    if (mine !== key) return;
+    set('offline');
+    setTimeout(() => mine === key && loadLyrics(mine), 10000);
+  }
+}
+
+/* ---------- state ---------- */
+
+const bus = new EventTarget();
+export const emit = name => bus.dispatchEvent(new Event(name));
+export const on = (name, fn) => bus.addEventListener(name, fn);
+
+export function clock() {
+  const t = base + (now.playing ? (performance.now() - at) / 1000 : 0);
+  return now.dur ? Math.min(t, now.dur) : t;
+}
+export function jump(t) { base = t; at = performance.now(); hold = at + 900; }
+let hold = 0; // ignore the player's stale position right after we seek
+
+function receive(next) {
+  const id = `${next.title}\n${next.artist}`, fresh = id !== key, t = performance.now();
+  const err = next.pos - clock(), flipped = next.playing !== now.playing, art = next.cover !== now.cover;
+  const kept = clock();
+  Object.assign(now, next);
+  if (fresh || flipped || (Math.abs(err) > 0.4 && t > hold)) base = next.pos;
+  else base = kept + (t > hold ? err * 0.08 : 0); // glide out small drift instead of stuttering
+  at = t;
+  if (fresh) {
+    key = id;
+    emit('track');
+    if (now.title) loadLyrics(key);
+    else { Object.assign(lyrics, { state: 'idle', lines: [] }); emit('lyrics'); }
+  }
+  if (art || fresh) loadCover();
+  // Players without their own repeat (browser tabs, mostly) get one here.
+  if (loop.on && !fresh && now.repeat == null && now.seekable && now.playing && now.dur > 5 && now.dur - clock() < .7) control('seek', 0);
+  emit('now');
+}
+
+/** Cover as an N×N canvas, centre-cropped with levels stretched so dark art still reads as dots. */
+export const cover = Object.assign(globalThis.document?.createElement('canvas') ?? {}, { width: 128, height: 128 });
+export let accent = [0.95, 0.68, 0.42];
+
+/* Artwork, in order: the player's own, Apple's catalogue, then a pattern drawn from the song's name. */
+let artRun = 0, painted = -1;
+async function loadCover() {
+  const run = ++artRun, bytes = await invoke('cover');
+  if (run !== artRun) return;
+  if (bytes?.getContext || bytes?.byteLength) {
+    if (painted === now.cover) return; // next song, same album
+    const v = now.cover, img = bytes.getContext ? bytes : await createImageBitmap(new Blob([bytes])).catch(() => null);
+    if (run !== artRun) return;
+    if (img) { painted = v; return paint(img); }
+  }
+  // Players often send artwork a moment late; that starts a new run and cancels this one.
+  if (now.title) await new Promise(r => setTimeout(r, 1200));
+  if (run !== artRun) return;
+  const img = now.title ? await findArt().catch(() => null) : null;
+  if (run !== artRun) return;
+  painted = -1; paint(img);
+}
+
+/** Public address of the current song's cover, looked up once per song. */
+let artFor = '', artFound;
+export function artUrl() { if (artFor !== key) { artFor = key; artFound = lookUpArt(); artFound.catch(() => { artFor = ''; }); } return artFound; }
+async function lookUpArt() {
+  const { title, artist } = cleanTrack(now.title, now.artist), signal = AbortSignal.timeout(6000);
+  if (!artist) return null;
+  const q = new URLSearchParams({ term: `${artist} ${title}`, entity: 'song', limit: 10 });
+  return artMatch((await (await fetch('https://itunes.apple.com/search?' + q, { signal })).json()).results, title, artist) || null;
+}
+async function findArt() {
+  const url = await artUrl();
+  return url ? createImageBitmap(await (await fetch(url, { signal: AbortSignal.timeout(6000) })).blob()) : null;
+}
+
+const PAIRS = [[.08, .5], [.03, .62], [.07, .72], [.52, .04], [.95, .55], [.6, .09], [.05, .46], [.88, .64]]; // [light, shadow] hues
+/** The same song always gets the same picture: one of three patterns, with its own colours and shape. */
+function invent(g, n, name) {
+  let h = 2166136261; for (const c of name) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  const rnd = () => { h = Math.imul(h ^ h >>> 15, 2246822519) + 1 | 0; return (h >>> 8 & 0xffff) / 0xffff; };
+  rnd(); rnd();
+  const kind = name ? Math.floor(rnd() * 3) : 0, [hue, far] = PAIRS[name ? Math.floor(rnd() * PAIRS.length) : 0], a = rnd() * 6.28, f = 5 + rnd() * 7, k = .5 + rnd();
+  const tone = (t, v) => [0, .33, .67].map(o => v * (.56 + .44 * Math.cos(6.283 * (t - o))));
+  const d = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n * 2 - 1, v = y / n * 2 - 1, r = Math.hypot(u, v); let l, mix;
+    if (kind === 0) { // lit planet with a tilted ring
+      const R = .58, z = Math.sqrt(Math.max(0, R * R - r * r)) / R, light = Math.max(0, (u * Math.cos(a) + v * Math.sin(a)) / R * .6 + z * .75);
+      const p = u * Math.cos(k) + v * Math.sin(k), q = (v * Math.cos(k) - u * Math.sin(k)) * 3.6, ring = Math.exp(-(((Math.hypot(p, q) - .84) * 13) ** 2));
+      l = r < R ? .06 + light * (.72 + .28 * Math.sin((v + u * .3) * f * 2)) : 0; mix = light;
+      if (ring > .05 && (r > R || q > 0)) { l = Math.max(l * .4, ring * .9); mix = .1; }
+    } else if (kind === 1) { // layered dunes under a low sun
+      const sun = Math.hypot(u - Math.cos(a) * .4, v + .3); l = sun < .27 ? 1 - sun : .16 * Math.exp(-sun * 2); mix = 1;
+      for (let i = 0; i < 6; i++) { const e = -.12 + i * .19 + Math.sin(u * (2 + k * i * .6) + a * (i + 1)) * .12, below = v - e; if (below > 0) { l = .85 * Math.exp(-below * 8) * (1 - i * .08) + .03; mix = 1 - i / 6; } }
+    } else { // two sources interfering
+      const p = Math.hypot(u - Math.cos(a) * .42, v - Math.sin(a) * .42), q = Math.hypot(u + Math.cos(a) * .42, v + Math.sin(a) * .42);
+      l = (.5 + .5 * Math.cos(p * f * 3) * Math.cos(q * f * 3)) ** 1.6 * Math.max(0, 1.1 - r * .8); mix = p / (p + q);
+    }
+    const c0 = tone(far, l), c1 = tone(hue, l), o = (y * n + x) * 4;
+    for (let c = 0; c < 3; c++) d.data[o + c] = 255 * (c0[c] + (c1[c] - c0[c]) * mix);
+    d.data[o + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+}
+
+function paint(img) {
+  const g = cover.getContext('2d', { willReadFrequently: true }), n = cover.width;
+  if (img) {
+    const s = Math.min(img.width, img.height);
+    g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.imageSmoothingQuality = 'high';
+    g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n);
+  } else invent(g, n, key.trim());
+  const d = g.getImageData(0, 0, n, n), p = d.data, lum = [];
+  for (let i = 0; i < p.length; i += 4) lum.push(p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11);
+  const s = [...lum].sort((a, b) => a - b), lo = s[s.length * .02 | 0], hi = Math.max(s[s.length * .995 | 0], lo + 110);
+  const sum = [0, 0, 0]; let total = 1e-3;
+  for (let i = 0; i < p.length; i += 4) {
+    const max = Math.max(p[i], p[i + 1], p[i + 2]), w = (max - Math.min(p[i], p[i + 1], p[i + 2])) * max;
+    for (let c = 0; c < 3; c++) { sum[c] += p[i + c] * w; p[i + c] = (p[i + c] - lo) * 255 / (hi - lo); }
+    total += w;
+  }
+  g.putImageData(d, 0, 0);
+  const a = sum.map(c => c / total / 255), top = Math.max(...a);
+  // Lift the cover's strongest colour until it is readable on black.
+  accent = top > .05 ? a.map(c => (c / top) ** 1.8 * .74 + .2) : [.86, .86, .82];
+  emit('cover');
+}
+
+export const loop = { on: false };
+export const css = c => `rgb(${c.map(x => Math.min(255, x * 255) | 0).join(' ')})`;
+export const hands = { seek: null }; // set while Halftone's own player has the song, which seeks better than Windows can
+export const control = (action, pos) => { if (action === 'seek') { jump(pos); if (hands.seek) return hands.seek(pos); } return invoke('control', { action, pos }); };
+
+export function appName(id) {
+  const s = id.toLowerCase();
+  for (const [k, v] of [['spotify', 'Spotify'], ['music.youtube', 'YouTube Music'], ['youtubemusic', 'YouTube Music'], ['youtube-music', 'YouTube Music'],
+    ['halftone', 'Spotify'], ['webview2', 'Spotify'], ['chrome', 'Chrome'], ['msedge', 'Edge'], ['firefox', 'Firefox'], ['308046b0af4a39cb', 'Firefox'], ['brave', 'Brave'], ['opera', 'Opera'],
+    ['applemusic', 'Apple Music'], ['vlc', 'VLC'], ['zunemusic', 'Media Player']]) if (s.includes(k)) return v;
+  return id.split(/[\\!]/)[0].replace(/\.exe$/i, '').slice(0, 24);
+}
+
+/* Lyric timing nudge, remembered per song: videos often have an intro the recording lacks. */
+const slot = () => 'sync:' + key;
+export const nudge = () => +(localStorage.getItem(slot()) || 0);
+export function setNudge(v) { v = Math.round(v * 10) / 10; v ? localStorage.setItem(slot(), v) : localStorage.removeItem(slot()); emit('now'); }
+/** The demo's songs are invented, so it names a real artist to suggest from. */
+export const seed = () => demo?.seed;
+export const lyricTime = () => clock() + nudge();
+
+export async function start() {
+  if (!T) { demo = await import('./demo.js'); demo.run(receive, b => fft.set(b)); return; }
+  T.event.listen('now', e => receive(e.payload));
+  T.event.listen('fft', e => fft.set(e.payload));
+}

@@ -1,0 +1,91 @@
+// The settings panel: everything you set once, plus the Spotify and Discord connections.
+import { on, emit, nudge, setNudge, now, invoke } from './core.js';
+import * as sp from './spotify.js';
+import { discord, refresh } from './discord.js';
+import { refresh as resuggest } from './suggest.js';
+import { opts, warm } from './stage.js';
+import { DISCORD_ID } from './ids.js';
+
+const $ = id => document.getElementById(id), box = $('settings');
+export const settingsOpen = () => box.open;
+export function openSettings() { if (!box.open) { paint(); box.showModal(); } }
+
+const say = (id, text, bad) => { $(id).textContent = text; $(id).classList.toggle('bad', !!bad); };
+const attempt = async (id, busy, work) => { say(id, busy); try { await work(); } catch (e) { say(id, e.message || String(e), true); } };
+
+function radio(name, value, set) { for (const r of document.getElementsByName(name)) { r.checked = r.value === value; r.onchange = () => set(r.value); } }
+const motion = () => { opts.hold = localStorage.camera === 'still'; };
+radio('camera', localStorage.camera || 'drift', v => { localStorage.camera = v; motion(); }); motion();
+radio('playin', localStorage.playIn || '', v => { localStorage.playIn = v; });
+const widget = () => invoke('window', { action: 'widget-' + (localStorage.widget || 'desktop') });
+radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); widget();
+$('suggest-on').checked = localStorage.suggest !== '0';
+$('suggest-on').onchange = e => { localStorage.suggest = e.target.checked ? '1' : '0'; resuggest(); };
+
+const timing = () => { $('offset').textContent = `${nudge() < 0 ? '−' : '+'}${Math.abs(nudge()).toFixed(1)}s`; for (const b of box.querySelectorAll('[data-nudge]')) b.disabled = !now.title; };
+for (const b of box.querySelectorAll('[data-nudge]')) b.onclick = () => setNudge(+b.dataset.nudge && nudge() + +b.dataset.nudge);
+on('now', () => { if (box.open) timing(); });
+on('discord', () => { if (box.open && $('dc-setup').hidden) paintDiscord(); });
+
+function paint() {
+  const u = sp.spotify.user;
+  timing();
+  $('sp-setup').hidden = true; $('sp-own').hidden = !!u; $('sp-go').textContent = u ? 'Disconnect' : 'Connect';
+  say('sp-say', u ? `Connected as ${u.display_name || u.id}. ${sp.here.ready ? 'Music plays right here in Halftone.' : sp.here.why || 'Music plays through the Spotify app.'}` : 'Play, queue and search from here, with your playlists and liked songs.');
+  $('dc-setup').hidden = true; paintDiscord();
+}
+function paintDiscord() {
+  $('dc-go').textContent = discord.id ? 'Disconnect' : 'Connect'; $('dc-more').hidden = !discord.id;
+  $('dc-on').checked = discord.on; $('dc-words').checked = discord.lyrics; $('dc-words').disabled = !discord.on;
+  say('dc-say', !discord.id ? 'Show friends the song, cover and the line being sung.' : !discord.on ? 'Status is off.' : discord.error ? `Discord is not answering. Open its desktop app on this PC. (${discord.error})` : discord.live ? `Discord is showing “${discord.live}”. Not on your profile? In Discord, open User Settings, Activity Privacy, and turn on sharing your activity.` : 'Connected. Your status appears while a song plays.');
+}
+
+/* Spotify */
+const signIn = () => attempt('sp-say', 'Waiting for you to approve in the browser…', async () => {
+  try { await sp.connect(); } catch (e) { if (/client/i.test(e.code || e.message)) sp.spotify.clientId = '';
+    if (e.status === 403 && !localStorage.ownSpotify) { await sp.disconnect(); $('sp-setup').hidden = false; throw new Error('Spotify only lets a few invited people use Halftone’s shared sign-in. Set up your own below; it takes about two minutes.'); }
+    throw e; }
+  box.close(); // home is waiting behind the panel
+});
+$('sp-uri').textContent = sp.spotify.redirect;
+$('sp-go').onclick = () => {
+  if (sp.spotify.user) return attempt('sp-say', 'Disconnecting…', async () => { await sp.disconnect(); paint(); });
+  if (sp.spotify.clientId) return signIn();
+  $('sp-setup').hidden = !$('sp-setup').hidden;
+};
+$('sp-own').onclick = () => { $('sp-setup').hidden = !$('sp-setup').hidden; };
+$('sp-copy').onclick = () => attempt('sp-say', 'Copying…', async () => { await navigator.clipboard.writeText(sp.spotify.redirect); say('sp-say', 'Copied. Paste it under Redirect URIs.'); });
+$('sp-setup').onsubmit = e => {
+  e.preventDefault(); const id = $('sp-id').value.trim();
+  if (!/^[0-9a-f]{32}$/i.test(id)) return say('sp-say', 'A Client ID is 32 letters and numbers. Copy it from the app’s page on the dashboard.', true);
+  sp.spotify.clientId = id; signIn();
+};
+
+/* Discord */
+const link = id => { discord.id = id; discord.on = true; return attempt('dc-say', 'Reaching Discord…', async () => { await refresh(); paint(); emit('discord'); }); };
+$('dc-go').onclick = () => {
+  if (discord.id) return attempt('dc-say', 'Clearing…', async () => { discord.on = false; await refresh(); discord.id = ''; discord.on = true; paint(); emit('discord'); });
+  if (DISCORD_ID) return link(DISCORD_ID);
+  $('dc-setup').hidden = !$('dc-setup').hidden;
+};
+$('dc-setup').onsubmit = e => {
+  e.preventDefault(); const id = $('dc-id').value.trim();
+  if (!/^\d{17,20}$/.test(id)) return say('dc-say', 'An Application ID is 17 to 20 digits. Copy it from General Information.', true);
+  link(id);
+};
+// From home: straight to signing in, or to the one-time setup if that has not been done.
+on('connect-spotify', () => { openSettings(); $('sp-go').click(); if (!$('sp-setup').hidden) $('sp-id').focus(); });
+on('connect-discord', () => { openSettings(); $('dc-go').click(); if (!$('dc-setup').hidden) $('dc-id').focus(); });
+$('dc-on').onchange = async e => { discord.on = e.target.checked; await refresh(); paint(); };
+$('dc-words').onchange = e => { discord.lyrics = e.target.checked; refresh(); };
+
+for (const b of box.querySelectorAll('[data-open]')) b.onclick = () => attempt(b.dataset.say, 'Opening…', async () => { await invoke('open', { url: b.dataset.open }); say(b.dataset.say, 'Opened in your browser.'); });
+box.addEventListener('keydown', e => e.stopPropagation()); // letters typed here are not player shortcuts
+box.addEventListener('click', e => { if (e.target === box) box.close(); });
+$('settings-close').onclick = () => box.close();
+const pause = ms => new Promise(r => setTimeout(r, ms));
+/** Settles after 12 smooth frames in a row. */
+const steady = () => new Promise(r => { let n = 0, last = performance.now(); (function f() { const t = performance.now(); n = t - last < 34 ? n + 1 : 0; last = t; if (n < 12) requestAnimationFrame(f); else r(); })(); });
+const signedIn = warm.then(sp.resume).catch(() => {}); // offline at start: connecting again later is one click away
+// The start screen lifts on a page that is in place and already moving smoothly, and never waits long for a slow network.
+Promise.race([warm.then(() => Promise.race([signedIn, pause(1500)])).then(() => pause(100)).then(steady), pause(6000)]).then(() => document.body.classList.add('warm'));

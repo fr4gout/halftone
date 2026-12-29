@@ -1,0 +1,107 @@
+<div align="center">
+
+<img src="docs/icon.png" width="112" alt="Halftone icon">
+
+# Halftone
+
+**A dot-matrix music player for Windows that follows whatever is playing.**
+
+Spotify, YouTube Music or any browser tab: the cover, the lyrics and the controls keep up by themselves.
+
+[![Release](https://img.shields.io/github/v/release/fr4gout/halftone?style=flat-square&color=f0ad6b&labelColor=0b0d0e)](https://github.com/fr4gout/halftone/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/fr4gout/halftone/total?style=flat-square&color=f0ad6b&labelColor=0b0d0e)](https://github.com/fr4gout/halftone/releases)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-f0ad6b?style=flat-square&labelColor=0b0d0e)
+![Rust](https://img.shields.io/badge/Rust-Tauri%202-f0ad6b?style=flat-square&labelColor=0b0d0e)
+
+[**Download**](https://github.com/fr4gout/halftone/releases/latest) · [Features](#features) · [Set up Spotify](#set-up-spotify) · [Build it yourself](#build-it-yourself)
+
+<img src="docs/home.png" alt="Halftone's home page: the song playing now, with a row of dotted album covers">
+
+</div>
+
+## Features
+
+- **Follows your music.** Start a song in Spotify, YouTube Music or a browser tab and Halftone picks it up. No account needed.
+- **Live lyrics.** Timed line by line, moving with the song. Click a line to jump to it.
+- **Covers made of dots.** Album art is redrawn as thousands of dots that react to the sound. Point at one to see the real picture.
+- **Desktop widget.** Minimize Halftone and the song, its current lyric line and its progress stay on your desktop.
+- **Discord status.** Friends see the song, the cover and the line being sung.
+- **Spotify built in.** Search, play and queue songs, and open your playlists, recent albums and top songs. With Premium, music plays inside Halftone.
+- **Suggestions.** Songs that fit what is playing, one click away.
+- **Focus mode.** Only the cover and the lyrics, full screen.
+
+| Cover and lyrics | Lyrics only |
+| :---: | :---: |
+| <img src="docs/lyrics.png" alt="Dotted cover on the left, lyrics on the right"> | <img src="docs/focus.png" alt="Large lyrics across the whole window"> |
+| **Settings** | **Desktop widget** |
+| <img src="docs/settings.png" alt="The settings panel"> | <img src="docs/widget.png" alt="The desktop widget with cover, song and lyric line"> |
+
+<sub>The songs and artwork in these pictures are made up.</sub>
+
+## Install
+
+1. Download the `x64-setup.exe` file from the [latest release](https://github.com/fr4gout/halftone/releases/latest).
+2. Run it. It installs for your user only, so it does not ask for administrator rights.
+3. Play something.
+
+Windows may say **"Windows protected your PC"** because the installer is not code-signed. Choose **More info**, then **Run anyway**. Each release lists the installer's SHA-256 so you can check your download.
+
+Halftone needs Microsoft's WebView2, which Windows 11 already has. The installer fetches it if it is missing.
+
+## Set up Spotify
+
+You only need this to search and play Spotify from inside Halftone. Following the Spotify app works without it.
+
+Spotify limits how many people can use one shared sign-in, so most people need their own free Spotify app entry. It takes about two minutes and needs a Premium account:
+
+1. In Halftone, open **Settings** and choose **Use your own Spotify app**.
+2. Open the [Spotify dashboard](https://developer.spotify.com/dashboard), create an app, and tick **Web API** and **Web Playback SDK**.
+3. Add this redirect URI: `http://127.0.0.1:8898/callback`
+4. Paste the app's **Client ID** into Halftone and choose **Connect**.
+
+## Set up Discord
+
+Open **Settings** and choose **Connect** under Discord status, with the Discord desktop app running. If nothing shows on your profile, turn on activity sharing in Discord under **User Settings, Activity Privacy**.
+
+## Keys
+
+| Key | Does | Key | Does |
+| --- | --- | --- | --- |
+| `/` | Search | `v` | Change view |
+| `Space` | Play or pause | `z` | Focus mode |
+| `n` `p` | Next, previous | `f` | Full screen |
+| `s` `r` | Shuffle, repeat | `[` `]` | Lyric timing |
+| `←` `→` | Skip 5 seconds | `m` | Mute |
+| `↑` `↓` | Volume | `,` | Settings |
+
+## Privacy
+
+Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org).
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs) on Windows. The interface is plain HTML, CSS and JavaScript, so there is nothing to bundle.
+
+```sh
+git clone https://github.com/fr4gout/halftone
+cd halftone
+cargo run --release
+```
+
+To make the installer:
+
+```sh
+cargo install tauri-cli --version "^2"
+cargo tauri build
+```
+
+Tests: `cargo test` and `node ui/core.test.mjs`.
+
+| Folder | What is in it |
+| --- | --- |
+| `src/` | Rust: media sessions, sound analysis, volume, Discord, sign-in |
+| `ui/` | The interface, and the WebGL stage in `stage.js` |
+
+---
+
+<sub>Halftone is not affiliated with Spotify, YouTube or Discord.</sub>

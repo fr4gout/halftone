@@ -1,0 +1,30 @@
+[package]
+name = "halftone"
+version = "0.1.6"
+description = "A dot-matrix music player for Windows that follows whatever is playing"
+repository = "https://github.com/fr4gout/halftone"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+# custom-protocol embeds ui/ in the exe, so plain `cargo build --release` is enough (no tauri-cli)
+tauri = { version = "2", features = ["custom-protocol"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.16"
+discord-rich-presence = "1.2"
+rustfft = "6"
+windows = { version = "0.61", features = [
+  "Foundation", "Foundation_Collections", "Media", "Media_Control", "Storage_Streams",
+  "Security_Credentials", "System",
+  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading", "Win32_System_Variant",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
