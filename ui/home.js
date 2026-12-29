@@ -11,7 +11,7 @@ const make = (tag, cls, text) => Object.assign(document.createElement(tag), { cl
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let fetched = 0, busy = false;
 
-function card(it, cls, n, size, list, i) {
+function card(it, cls, n, size, i) {
   const b = make('button', cls), words = make('span'), pic = make('canvas');
   b.style.setProperty('--i', Math.min(i, 12)); b.title = it.artist ? `${it.title} · ${it.artist}` : it.title;
   if (it.icon) { const mark = make('em'); icon(mark, it.icon); b.append(mark); }
@@ -19,7 +19,7 @@ function card(it, cls, n, size, list, i) {
   words.append(make('b', '', it.title), make('i', '', it.artist)); b.append(words);
   b.onclick = async () => {
     b.classList.add('busy'); put(sp.here.why);
-    try { if (it.load) { const songs = await it.load(); if (!songs.length) throw new Error('Nothing here yet.'); await play(songs[0], songs); } else await play(it, list); setTimeout(queue, 1500); }
+    try { if (it.load) { const songs = await it.load(); if (!songs.length) throw new Error('Nothing here yet.'); await play(songs[0], songs); } else await play(it); setTimeout(queue, 1500); }
     catch (e) { put(e.message || String(e)); }
     b.classList.remove('busy');
   };
@@ -29,7 +29,7 @@ const put = text => { $('home-say').textContent = text; };
 function section(id, name, items, cls, n, size) {
   const s = $(id), rows = s.querySelector('.items'); s.hidden = !items.length;
   if (name) s.querySelector('h3').textContent = name;
-  rows.replaceChildren(...items.map((it, i) => card(it, cls, n, size, items, i)));
+  rows.replaceChildren(...items.map((it, i) => card(it, cls, n, size, i)));
 }
 
 /* The front row turns with where each cover sits, like records in a rack. */

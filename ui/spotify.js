@@ -55,7 +55,7 @@ async function api(path, method = 'GET', body) {
 }
 
 const pic = x => (x?.images?.[1] || x?.images?.[0])?.url; // widest first; the second is about 300px
-const song = t => t && { uri: t.uri, title: t.name, artist: t.artists.map(a => a.name).join(', '), dur: t.duration_ms / 1000, art: pic(t.album) };
+const song = t => t && { uri: t.uri, title: t.name, artist: t.artists.map(a => a.name).join(', '), dur: t.duration_ms / 1000, art: pic(t.album), album: t.album?.uri, last: !!t.album?.uri && t.track_number === t.album.total_tracks };
 export const search = async q => (await api('/search?' + new URLSearchParams({ q, type: 'track', limit: 10 }))).tracks.items.map(song);
 export const liked = async () => (await api('/me/tracks?limit=50')).items.map(i => song(i.track)).filter(Boolean);
 export const playlists = async () => (await api('/me/playlists?limit=50')).items.filter(Boolean).map(p => ({ uri: p.uri, title: p.name, artist: p.owner?.display_name || '', art: pic(p) }));
@@ -83,8 +83,9 @@ async function device() {
   if (!d) throw new Error('Spotify did not start. Open it, then try again.');
   return d.id;
 }
-/** What to ask Spotify to play. Rows can mix songs and albums, and Spotify refuses a list with anything but songs in it. */
-export const playBody = (items, at = 0) => { const song = u => u.includes(':track:'), { uri } = items[at]; return song(uri) ? { uris: items.slice(at).map(x => x.uri).filter(song) } : { context_uri: uri }; };
+/** What to ask Spotify to play. A song that closes its album or single starts inside it: Spotify's autoplay then picks what follows,
+ * which it never does after a bare list of songs. Rows can mix songs and albums, and Spotify refuses a list with anything but songs in it. */
+export const playBody = (items, at = 0) => { const song = u => u.includes(':track:'), { uri, album, last } = items[at]; return items.length === 1 && song(uri) && last ? { context_uri: album, offset: { uri } } : song(uri) ? { uris: items.slice(at).map(x => x.uri).filter(song) } : { context_uri: uri }; };
 /** Plays a song and lines up the ones after it, or plays a whole album or playlist. */
 export async function play(items, at = 0) {
   if (here.ask) { // signed in before Halftone could play by itself: one approval in the browser, then it can

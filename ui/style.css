@@ -26,7 +26,8 @@ header button:active circle { transform: scale(.6); }
 .win { justify-self: end; display: flex; align-items: center; height: 100%; }
 .win > button { width: 44px; height: 56px; padding: 0; display: grid; place-items: center; }
 .win > button svg { height: 11px; width: auto; }
-#gear { margin-right: 8px; }
+#gear { margin-right: 8px; position: relative; }
+#gear.news::after { content: ""; position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; background: var(--accent); }
 #gear svg { height: 15px; }
 .win button[data-win=close]:hover { color: #f08a72; }
 nav { position: relative; display: flex; margin-right: 6px; }

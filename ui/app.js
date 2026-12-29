@@ -1,4 +1,4 @@
-import { now, cover, lyrics, accent, css, on, clock, control, invoke, appName, nudge, setNudge, activeLine, lyricTime, start, loop } from './core.js';
+import { hands, now, cover, lyrics, accent, css, on, clock, control, invoke, appName, nudge, setNudge, activeLine, lyricTime, start, loop } from './core.js';
 import { draw, setView, lineAt, VIEWS, titleOnStage, coverBox, opts, shownView } from './stage.js';
 import { icon, playKey, ripple, meter, line, listen, heard } from './deck.js';
 import { openSearch, searching } from './search.js';
@@ -9,6 +9,7 @@ import { spotify, here, level, setLevel } from './spotify.js';
 import './player.js';
 import { fill } from './home.js';
 import './discord.js';
+import './update.js';
 
 const $ = id => document.getElementById(id), stage = $('stage'), seek = $('seek');
 const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
@@ -45,11 +46,11 @@ on('now', () => {
   note();
 });
 function note() {
-  put($('note'), !now.title ? 'Nothing is playing. Start a song in Spotify, YouTube Music, or any browser tab.' : {
+  put($('note'), hands.going ? 'Finding what plays next…' : !now.title ? 'Nothing is playing. Start a song in Spotify, YouTube Music, or any browser tab.' : {
     loading: 'Finding lyrics…', none: 'No lyrics found for this song.', instrumental: 'This one is instrumental.', offline: 'Can’t reach the lyrics service. Trying again shortly.',
   }[lyrics.state] || (lyrics.lines.length && !lyrics.synced ? 'These lyrics have no timing, so they scroll with the song.' : ''));
 }
-on('lyrics', note);
+on('lyrics', note); on('going', note);
 reveal($('cover-key'), $('cover-small')); $('cover-key').onclick = () => show('both');
 on('cover', () => { document.documentElement.style.setProperty('--accent', css(accent)); thumb($('cover-small'), cover, 26, 60); });
 on('track', () => { spoken = -1; heard.fill(0); document.title = now.title ? `${now.title} · ${now.artist}` : 'Halftone'; });
@@ -99,7 +100,7 @@ on('suggest', () => {
     b.style.setProperty('--i', i); b.title = `${s.title} · ${s.artist}`;
     words.append(Object.assign(document.createElement('b'), { textContent: s.title }), Object.assign(document.createElement('i'), { textContent: s.artist }));
     b.append(pic, words); thumb(pic, s.art); reveal(b, pic);
-    b.onclick = async () => { b.classList.add('busy'); try { await play(s, suggested.songs); } catch (e) { put($('note'), e.message || String(e)); } b.classList.remove('busy'); b.blur(); };
+    b.onclick = async () => { b.classList.add('busy'); try { await play(s); } catch (e) { put($('note'), e.message || String(e)); } b.classList.remove('busy'); b.blur(); };
     return b;
   }));
 });

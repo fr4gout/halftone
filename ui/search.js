@@ -7,7 +7,7 @@ import { icon, tap } from './deck.js';
 
 const $ = id => document.getElementById(id), bar = $('search'), input = $('ask'), list = $('answers'), hint = $('hint'), drop = $('drop');
 const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
-let rows = [], at = -1, run = 0, timer, finding = false, early = null; // early: Enter was pressed before the results came
+let rows = [], whole = false, at = -1, run = 0, timer, finding = false, early = null; // early: Enter was pressed before the results came
 
 export const searching = () => bar.classList.contains('on');
 export function openSearch() { input.focus(); input.select(); }
@@ -27,7 +27,7 @@ const el = (tag, cls, text) => Object.assign(document.createElement(tag), { clas
 
 /** groups: [[heading, rows], ...] */
 function render(groups, pick = 0) {
-  rows = []; list.replaceChildren();
+  rows = []; whole = false; list.replaceChildren();
   for (const [name, items] of groups) {
     if (!items.length) continue;
     if (name) { const h = el('li', 'head', name); h.role = 'presentation'; list.append(h); }
@@ -58,7 +58,7 @@ function home() {
   render([['recent', recent.all.map(q => ({ title: q, icon: 'search', act: () => { input.value = q; find(q); } }))], ['your library', mine], [suggested.label, suggested.songs]], -1);
   say(rows.length ? tip() : 'Type a song, artist or album.');
 }
-const load = (busy, name, get) => guard(busy, async live => { const items = await get(); if (!live()) return; render([[name, items]]); say(items.length ? tip() : 'Nothing here yet.'); });
+const load = (busy, name, get) => guard(busy, async live => { const items = await get(); if (!live()) return; render([[name, items]]); whole = true; say(items.length ? tip() : 'Nothing here yet.'); });
 
 function find(q) {
   clearTimeout(timer); run++;
@@ -78,7 +78,8 @@ function choose(shift) {
   if (r.act) return r.act();
   if (input.value.trim()) recent.add(input.value.trim());
   if (shift && sp.spotify.user) return add(r);
-  guard(`Starting ${r.title}…`, async live => { await play(r, rows.filter(x => !x.act)); if (live()) { input.value = ''; shut(); } });
+  const list = whole ? rows : undefined;
+  guard(`Starting ${r.title}…`, async live => { await play(r, list); if (live()) { input.value = ''; shut(); } });
 }
 
 input.addEventListener('focus', () => { if (searching()) return; bar.classList.add('on'); input.setAttribute('aria-expanded', true); const q = input.value.trim(); q ? find(q) : home(); });

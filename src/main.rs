@@ -4,6 +4,7 @@ mod account;
 mod audio;
 mod discord;
 mod media;
+mod update;
 mod volume;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -85,7 +86,7 @@ fn window(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
         "focus-off" => main.set_fullscreen(false),
         "restore" => main.unminimize().and_then(|_| main.set_focus()),
         "close" => {
-            app.exit(0);
+            update::quit(&app);
             Ok(())
         }
         _ => Ok(()),
@@ -110,6 +111,8 @@ fn main() {
     tauri::Builder::default()
         .manage(media::Cover::default())
         .manage(discord::Discord::default())
+        .manage(update::Ready::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             window,
             media::cover,
@@ -119,6 +122,8 @@ fn main() {
             account::sign_in,
             account::token,
             discord::presence,
+            update::update_find,
+            update::update_now,
             volume::volume
         ])
         .setup(|app| {
@@ -143,7 +148,7 @@ fn main() {
                     }
                 }
                 // The hidden widget would otherwise keep the process alive.
-                WindowEvent::CloseRequested { .. } => win.app_handle().exit(0),
+                WindowEvent::CloseRequested { .. } => update::quit(win.app_handle()),
                 _ => {}
             }
         })

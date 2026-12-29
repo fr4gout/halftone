@@ -105,7 +105,11 @@ export function clock() {
 export function jump(t) { base = t; at = performance.now(); hold = at + 900; }
 let hold = 0; // ignore the player's stale position right after we seek
 
+let gap = 0;
 function receive(next) {
+  // Players go blank for a moment between two songs. Keep the last one in place instead of flashing the empty page.
+  if (next.title) gap = 0;
+  else if (now.title && performance.now() - (gap ||= performance.now()) < (hands.going ? 20000 : 5000)) next = { ...now, playing: false, pos: clock() };
   const id = `${next.title}\n${next.artist}`, fresh = id !== key, t = performance.now();
   const err = next.pos - clock(), flipped = next.playing !== now.playing, art = next.cover !== now.cover;
   const kept = clock();
@@ -217,8 +221,9 @@ function paint(img) {
 
 export const loop = { on: false };
 export const css = c => `rgb(${c.map(x => Math.min(255, x * 255) | 0).join(' ')})`;
-export const hands = { seek: null }; // set while Halftone's own player has the song, which seeks better than Windows can
-export const control = (action, pos) => { if (action === 'seek') { jump(pos); if (hands.seek) return hands.seek(pos); } return invoke('control', { action, pos }); };
+/** seek: set while Halftone's own player has the song, which seeks better than Windows can. next: set when that player has nothing lined up. going: finding what to play next. */
+export const hands = { seek: null, next: null, going: false };
+export const control = (action, pos) => { if (action === 'seek') { jump(pos); if (hands.seek) return hands.seek(pos); } emit(action); if (action === 'next' && hands.next) return hands.next(); return invoke('control', { action, pos }); };
 
 export function appName(id) {
   const s = id.toLowerCase();

@@ -1,6 +1,6 @@
 [package]
 name = "halftone"
-version = "0.1.6"
+version = "0.1.7"
 description = "A dot-matrix music player for Windows that follows whatever is playing"
 repository = "https://github.com/fr4gout/halftone"
 edition = "2021"
@@ -22,6 +22,7 @@ windows = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
   "Win32_System_Threading", "Win32_System_Variant",
 ] }
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] } # Windows' own TLS, so no C compiler is needed
 
 [profile.release]
 opt-level = "s"

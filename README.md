@@ -27,7 +27,7 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 - **Desktop widget.** Minimize Halftone and the song, its current lyric line and its progress stay on your desktop.
 - **Discord status.** Friends see the song, the cover and the line being sung.
 - **Spotify built in.** Search, play and queue songs, and open your playlists, recent albums and top songs. With Premium, music plays inside Halftone.
-- **Suggestions.** Songs that fit what is playing, one click away.
+- **Suggestions.** Songs that fit what is playing, one click away. When a song ends, Spotify's own picks follow, or similar songs if Spotify has none.
 - **Focus mode.** Only the cover and the lyrics, full screen.
 
 | Cover and lyrics | Lyrics only |
@@ -43,6 +43,8 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 1. Download the `x64-setup.exe` file from the [latest release](https://github.com/fr4gout/halftone/releases/latest).
 2. Run it. It installs for your user only, so it does not ask for administrator rights.
 3. Play something.
+
+After that Halftone keeps itself up to date: it looks for new releases here on GitHub and installs them when you close it. You can turn that off in **Settings**.
 
 Windows may say **"Windows protected your PC"** because the installer is not code-signed. Choose **More info**, then **Run anyway**. Each release lists the installer's SHA-256 so you can check your download.
 
@@ -76,7 +78,7 @@ Open **Settings** and choose **Connect** under Discord status, with the Discord 
 
 ## Privacy
 
-Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org).
+Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org). To find updates, it asks GitHub for the latest release.
 
 ## Build it yourself
 

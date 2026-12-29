@@ -1,5 +1,5 @@
 // Songs from Apple's catalogue, suggestions that fit what is playing, and starting a song.
-import { now, on, emit, invoke, cleanTrack, alike, seed } from './core.js';
+import { now, on, emit, invoke, cleanTrack, alike, seed, clock, hands, appName } from './core.js';
 import * as sp from './spotify.js';
 
 export async function catalogue(term, limit = 10, more = {}) {
@@ -47,8 +47,13 @@ const songsBy = async (name, limit) => (await catalogue(name, limit, { attribute
 export const suggested = { songs: [], label: '' };
 const pools = new Map(), seen = new Set();
 let run = 0;
-async function gather(artist, tell) {
+const going = new Map(); // lookups on their way, so asking twice costs one
+function gather(artist, tell) {
   if (pools.has(artist)) return pools.get(artist);
+  if (!going.has(artist)) going.set(artist, look(artist, tell).finally(() => going.delete(artist)));
+  return going.get(artist);
+}
+async function look(artist, tell) {
   const own = await songsBy(artist, 12), only = { songs: own, label: `more by ${artist}` };
   if (own.length) tell(only); // something at once; similar artists take a few seconds
   const names = (await similar(artist).catch(() => null));
@@ -58,13 +63,14 @@ async function gather(artist, tell) {
   if (names) pools.set(artist, pool); // a failed lookup gets another go with the next song
   return pool;
 }
+const singer = () => seed() || cleanTrack(now.title, now.artist).artist.split(/\s*(?:,|;|\bfeat\b|\bft\b)\s*/i)[0];
 export async function refresh() {
   const mine = ++run, set = p => { if (mine !== run) return; Object.assign(suggested, { songs: p ? mix(p.songs, now.title, seen) : [], label: p?.label || '' }); emit('suggest'); };
   set(null);
   if (!now.title || localStorage.suggest === '0') return;
   await wait(1200); // people skip quickly
   if (mine !== run) return;
-  const artist = seed() || cleanTrack(now.title, now.artist).artist.split(/\s*(?:,|;|\bfeat\b|\bft\b)\s*/i)[0];
+  const artist = singer();
   if (!artist) return;
   try { set(await gather(artist, set)); } catch { /* offline or rate limited: the shelf stays away */ }
 }
@@ -80,14 +86,63 @@ async function onSpotify(it) {
 }
 /** Where a song opens when Spotify is not connected. */
 export const target = () => localStorage.playIn || (/spotify/i.test(now.app) ? 'spotify' : 'youtube');
-/** Plays it with the rest of the list behind it, or opens it in the chosen player. */
-export async function play(it, all = [it]) {
-  if (it.uri && !it.uri.includes(':track:')) return sp.play([it]);
+/** Plays a song and lets Spotify choose what follows, or a whole album or playlist, or a list of your own. Without Spotify it opens in the chosen player. */
+export async function play(it, all) {
   if (sp.spotify.user) {
-    const first = await onSpotify(it), rest = await Promise.allSettled(all.slice(all.indexOf(it) + 1).map(onSpotify));
-    return sp.play([first, ...rest.flatMap(r => r.value || [])]);
+    const mine = ++turn; ours = true;
+    if (it.uri && !it.uri.includes(':track:')) { inside = true; return sp.play([it]); }
+    if (!all) { const song = await onSpotify(it); if (mine === turn) await begin([song]); return; }
+    const rest = await Promise.allSettled(all.slice(all.indexOf(it)).map(onSpotify)); if (rest[0].reason) throw rest[0].reason;
+    if (mine !== turn) return;
+    inside = false; return sp.play(rest.flatMap(r => r.value || []));
   }
   const q = `${it.artist} ${it.title}`;
   return invoke('open', { url: target() === 'spotify' ? 'spotify:search:' + encodeURIComponent(q) : 'https://music.youtube.com/search?' + new URLSearchParams({ q }) });
 }
 export const queue = async it => sp.queue(await onSpotify(it));
+
+/* ---------- what plays next ---------- */
+
+let turn = 0, ours = false, inside = false, autoplay = true; // ours: Halftone started this. inside: from an album or playlist, which Spotify's autoplay can carry on from.
+/** The same recording on a release that it closes, usually its single. */
+export const closer = (song, hits) => song.last ? song : hits.find(h => h.last && base(h.title) === base(song.title) && h.title.length === song.title.length && lead(h) === lead(song) && Math.abs(h.dur - song.dur) < 2);
+async function begin(list) {
+  const mine = turn, song = list[0], single = autoplay && (closer(song, []) || closer(song, await sp.search(`${song.artist} ${song.title}`).catch(() => [])));
+  if (mine !== turn) return;
+  if (single) try { await sp.play([single]); inside = true; return; } catch (e) { if (e.status !== 400 && e.status !== 404) throw e; }
+  inside = false; await sp.play(list.map(({ uri }) => ({ uri })));
+}
+/** Watches for music that ran out: the song ended, or was skipped, and nothing came after it. Answers true once each time. */
+export function watcher() {
+  let last = null, since = 0, skipped = -1e9;
+  return {
+    skip(t) { skipped = t; }, rest() { last = null; }, // rest: you paused it yourself
+    step({ title, playing, pos, dur }, t) {
+      if (playing && title) { last = { title, pos, left: dur ? dur - pos : Infinity }; since = 0; return false; }
+      if (!last) return false;
+      since ||= t;
+      const over = last.left < 3 || since - skipped < 4000 || (pos < .5 && last.pos > 3); // a pause never goes back to the start
+      if (!over || (title && title !== last.title) || t - since < 1500) return false;
+      last = null; return true;
+    },
+  };
+}
+const heard = [], watch = watcher();
+async function keepGoing(asked) { // asked: Next was pressed in Halftone's own player
+  if (!(ours || asked) || !sp.spotify.user || hands.going || appName(now.app) !== 'Spotify') return;
+  const mine = turn, title = now.title; hands.going = true; emit('going');
+  try {
+    const pool = await gather(singer(), () => {}), fresh = pool.songs.filter(s => !heard.includes(base(s.title)));
+    const found = (await Promise.allSettled(mix(fresh.length ? fresh : pool.songs, title, seen, 5).map(onSpotify))).flatMap(r => r.value || []);
+    if (mine !== turn || now.title !== title) return; // something else was started meanwhile
+    if (!found.length) throw new Error('nothing similar');
+    await begin(found);
+  } catch { /* offline, or nothing similar: the music has really stopped */ } finally { hands.going = false; emit('going'); }
+}
+on('track', () => { if (now.title) { heard.push(base(now.title)); if (heard.length > 40) heard.shift(); } });
+on('now', () => {
+  if (!watch.step({ title: now.title, playing: now.playing, pos: clock(), dur: now.dur }, performance.now())) return;
+  if (inside) autoplay = false; // Spotify had its chance and stayed silent, so from here on Halftone lines songs up itself
+  keepGoing();
+});
+on('next', () => watch.skip(performance.now())); on('toggle', () => watch.rest()); on('dry', keepGoing);

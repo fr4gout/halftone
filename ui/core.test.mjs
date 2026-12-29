@@ -10,6 +10,8 @@ assert.deepEqual([0, 10.5, 30, 99].map(t => activeLine(l, t)), [-1, 0, 1, 2]);
 
 const row = ['spotify:track:a', 'spotify:album:b', 'spotify:track:c'].map(uri => ({ uri }));
 assert.deepEqual(playBody(row), { uris: ['spotify:track:a', 'spotify:track:c'] }); // a single in a row of albums
+assert.deepEqual(playBody([{ uri: 'spotify:track:a', album: 'spotify:album:z', last: true }]), { context_uri: 'spotify:album:z', offset: { uri: 'spotify:track:a' } }); // autoplay can go on from there
+assert.deepEqual(playBody([{ uri: 'spotify:track:a', album: 'spotify:album:z', last: false }]), { uris: ['spotify:track:a'] });
 assert.deepEqual(playBody(row, 1), { context_uri: 'spotify:album:b' });
 
 assert.deepEqual(cleanTrack('Coldplay - Yellow (Official Video)', 'ColdplayVEVO'), { artist: 'Coldplay', title: 'Yellow' });
@@ -52,8 +54,20 @@ for (let i = 0; i < 60 * 400; i++) {
 }
 assert.ok(kinds.length > 30); kinds.forEach((k, i) => assert.ok(!kinds.slice(Math.max(0, i - 3), i).includes(k), 'shot came back too soon'));
 
-const { mix } = await import('./suggest.js');
+const { mix, watcher, closer } = await import('./suggest.js');
 const s = (artist, title) => ({ artist, title }), seen = new Set(), pool = [s('A', 'Yellow (Live)'), s('A', 'One'), s('A', 'Two'), s('B', 'Three'), s('C', 'Three - Remix'), s('C', 'Four')];
 assert.deepEqual(mix(pool, 'Yellow', seen, 3).map(x => x.title), ['One', 'Three', 'Four']); // not the song playing, no doubles, artists spread
 assert.equal(mix(pool, 'Yellow', seen, 1)[0].title, 'Two'); // what was not shown yet comes first
+const cut = (title, last, dur = 200, artist = 'A') => ({ title, artist, dur, last });
+assert.equal(closer(cut('Yellow'), [cut('Yellow (Live)', true), cut('Yellow', true, 260), cut('Yellow', true, 200, 'B'), cut('Yellow', false)]), undefined);
+assert.equal(closer(cut('Yellow'), [cut('Yellow', true, 201)]).dur, 201);
+
+/** Plays [title, playing, position, seconds] rows through a watcher, four steps a second; answers how often it said the music ran out. */
+const ran = (rows, act = () => {}) => { const w = watcher(); let t = 1000, n = 0; rows.forEach(([title, playing, pos, secs], i) => { act(w, i, t); for (let k = 0; k < secs * 4; k++) { t += 250; n += w.step({ title, playing, pos: pos + (playing ? k / 4 : 0), dur: 200 }, t); } }); return n; };
+assert.equal(ran([['A', true, 190, 10], ['A', false, 0, 5]]), 1); // ended, nothing followed: once, not over and over
+assert.equal(ran([['A', true, 190, 10], ['A', false, 0, 1], ['B', true, 0, 5]]), 0); // the next song was only slow to load
+assert.equal(ran([['A', true, 50, 10], ['A', false, 60, 9]]), 0); // paused
+assert.equal(ran([['A', true, 190, 9], ['A', false, 199, 9]], (w, i) => i && w.rest()), 0); // paused at the very end
+assert.equal(ran([['A', true, 50, 10], ['A', false, 60, 9]], (w, i, t) => i && w.skip(t)), 1); // skipped into nothing
+assert.equal(ran([['A', true, 50, 10], ['A', false, 0, 9]]), 1); // the same, with a media key
 console.log('ok');

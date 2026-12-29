@@ -81,6 +81,9 @@
   <section><h3>Lyrics and motion</h3>
     <div class="row"><span>Lyric timing for this song</span><div class="step"><button data-nudge="-0.1" aria-label="Lyrics later">&#x2212;</button><button data-nudge="0" id="offset" title="Reset to zero"></button><button data-nudge="0.1" aria-label="Lyrics earlier">+</button></div></div>
     <fieldset class="row"><legend>Camera</legend><div class="pick"><label><input type="radio" name="camera" value="drift">drifting</label><label><input type="radio" name="camera" value="still">still</label></div></fieldset></section>
+  <section><h3>Updates</h3>
+    <div class="row"><p id="up-say" role="status"></p><button class="do" id="up-go">Check now</button></div>
+    <label class="row">Update by itself<input type="checkbox" role="switch" id="up-on"></label></section>
   <section><h3>Keys</h3><dl><dt>/</dt><dd>search</dd><dt>space</dt><dd>play or pause</dd><dt>n p</dt><dd>next, previous</dd><dt>s r</dt><dd>shuffle, repeat</dd><dt>← →</dt><dd>5 seconds</dd><dt>↑ ↓</dt><dd>volume (not on home)</dd><dt>m</dt><dd>mute</dd><dt>v</dt><dd>change view</dd><dt>z</dt><dd>focus, only cover and lyrics</dd><dt>f</dt><dd>full screen</dd><dt>[ ]</dt><dd>lyric timing</dd><dt>,</dt><dd>settings</dd></dl></section>
 </dialog>
 <script type="module" src="app.js"></script>
