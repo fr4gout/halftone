@@ -1,6 +1,7 @@
 // node ui/core.test.mjs
 import assert from 'node:assert/strict';
 import { playBody } from './spotify.js';
+import { even, tally, DAY } from './print.js';
 import { parseLrc, activeLine, cleanTrack, bestMatch, artMatch, isInstrumental, pair } from './core.js';
 
 // A new cover uses every dot of the old one exactly once, bright ones for bright places.
@@ -12,6 +13,14 @@ const l = parseLrc('[ar:x]\n[00:10.50]one\n[00:12.00]\n[00:20.00][01:00.00]twice
 assert.deepEqual(l.map(x => [x.t, x.end, x.text]), [[10.5, 12, 'one'], [20, 60, 'twice'], [60, 66, 'twice']]);
 assert.equal(parseLrc('[offset:+500]\n[00:10.00]a')[0].t, 9.5);
 assert.deepEqual([0, 10.5, 30, 99].map(t => activeLine(l, t)), [-1, 0, 1, 2]);
+
+// A soft song fills its print as much as a loud one, and silence stays empty.
+const hush = even({ slots: 40, bands: 24, at: i => i < 5 ? 0 : .1 + i / 400 });
+assert.ok(hush.at(39, 0) > .8 && hush.at(6, 0) < .4 && hush.at(0, 0) === 0);
+
+// Stats: one long listen of a short song is several plays, and old listens stay out of a short range.
+const noon = 20000 * DAY + DAY / 2, sums = tally([{ at: noon, id: 'a', heard: 400 }, { at: noon - DAY, id: 'b', heard: 90 }, { at: noon - 40 * DAY, id: 'b', heard: 999 }], new Map([['a', { title: 'A', artist: 'X', dur: 200 }], ['b', { title: 'B', artist: 'X', dur: 100 }]]), noon - 30 * DAY, noon);
+assert.deepEqual([sums.total, sums.songs.map(s => [s.title, s.times]), sums.artists, sums.days.slice(-2)], [490, [['A', 2], ['B', 1]], [{ name: 'X', heard: 490 }], [90, 400]]);
 
 const row = ['spotify:track:a', 'spotify:album:b', 'spotify:track:c'].map(uri => ({ uri }));
 assert.deepEqual(playBody(row), { uris: ['spotify:track:a', 'spotify:track:c'] }); // a single in a row of albums
@@ -75,4 +84,14 @@ assert.equal(ran([['A', true, 50, 10], ['A', false, 60, 9]]), 0); // paused
 assert.equal(ran([['A', true, 190, 9], ['A', false, 199, 9]], (w, i) => i && w.rest()), 0); // paused at the very end
 assert.equal(ran([['A', true, 50, 10], ['A', false, 60, 9]], (w, i, t) => i && w.skip(t)), 1); // skipped into nothing
 assert.equal(ran([['A', true, 50, 10], ['A', false, 0, 9]]), 1); // the same, with a media key
+
+const { choose, plan } = await import('./cards.js');
+const sung = [10, 14, 18, 22, 26, 60].map((t, i, a) => ({ t, text: `l${i}`, end: a[i + 1] ?? t + 6 }));
+assert.deepEqual(choose(sung, [0, 0], 1, true), [0, 1]); assert.deepEqual(choose(sung, [1, 2], 0, true), [0, 2]); // grows either way
+assert.deepEqual(choose(sung, [0, 3], 4, true), [4, 4]); assert.deepEqual(choose(sung, [4, 4], 5, true), [5, 5]); // five lines, or more than 30 seconds: starts over
+assert.deepEqual(choose(sung, [0, 2], 2, true), [0, 1]); assert.deepEqual(choose(sung, [0, 2], 1, true), [1, 1]); assert.deepEqual(choose(sung, [3, 3], 3, true), [3, 3]);
+const film = plan(sung, [0, 1], true); assert.equal(film.start, 9); assert.deepEqual(film.cues.map(c => [c.in, c.out]), [[1, 5], [5, 9]]); assert.ok(Math.abs(film.dur - 10.2) < 1e-9);
+assert.equal(plan(sung, [4, 4], true).cues[0].out, 9); assert.equal(plan(sung, [0, 3], false).start, null); assert.ok(plan([{ t: 0, end: 90, text: 'a' }], [0, 0], true).dur <= 30);
+const { mp4 } = await import('./mp4.js'), file = mp4({ width: 2, height: 2, fps: 30, avcc: [1], frames: [{ data: new Uint8Array([7, 8]), key: true }, { data: new Uint8Array([9]), key: false }] }), raw = Buffer.from(file), first = raw.readUInt32BE(raw.indexOf('stco') + 12);
+assert.deepEqual([...file.slice(first)], [7, 8, 9]); // the header points at the first frame, and nothing comes after the last
 console.log('ok');

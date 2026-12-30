@@ -4,7 +4,7 @@ const T = globalThis.__TAURI__;
 export const now = { app: '', title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, seekable: false, shuffle: null, repeat: null, cover: -1 };
 export const fft = new Float32Array(48);
 export const lyrics = { state: 'idle', synced: false, lines: [] };
-export const invoke = (cmd, args) => T ? T.core.invoke(cmd, args) : demo?.invoke(cmd, args);
+export const invoke = (cmd, args, options) => T ? T.core.invoke(cmd, args, options) : demo?.invoke(cmd, args);
 let demo, base = 0, at = 0, key = '';
 
 /* How things look, shared by the window and the widget: the shape of the dots, and whether to hold still. */
@@ -259,7 +259,7 @@ export const seed = () => demo?.seed;
 export const lyricTime = () => clock() + nudge();
 
 export async function start() {
-  if (!T) { demo = await import('./demo.js'); demo.run(receive, b => fft.set(b)); return; }
+  if (!T) { demo = await import('./demo.js'); demo.run(receive, b => { fft.set(b); emit('fft'); }); return; }
   T.event.listen('now', e => receive(e.payload));
-  T.event.listen('fft', e => fft.set(e.payload));
+  T.event.listen('fft', e => { fft.set(e.payload); emit('fft'); });
 }

@@ -4,6 +4,7 @@ mod account;
 mod audio;
 mod discord;
 mod media;
+mod share;
 mod startup;
 mod update;
 mod volume;
@@ -140,6 +141,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window,
             widget_at,
+            share::save_card,
+            share::show_cards,
             startup::startup,
             media::cover,
             media::control,

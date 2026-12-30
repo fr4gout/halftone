@@ -7,7 +7,6 @@ import { opts, warm } from './stage.js';
 import { DISCORD_ID } from './ids.js';
 
 const $ = id => document.getElementById(id), box = $('settings');
-export const settingsOpen = () => box.open;
 export function openSettings() { if (!box.open) { paint(); box.showModal(); } }
 
 const say = (id, text, bad) => { $(id).textContent = text; $(id).classList.toggle('bad', !!bad); };

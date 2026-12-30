@@ -2,30 +2,33 @@ import { hands, now, cover, lyrics, accent, css, on, clock, control, invoke, app
 import { draw, setView, lineAt, VIEWS, titleOnStage, coverBox, opts, shownView } from './stage.js';
 import { icon, playKey, ripple, meter, line, listen, heard } from './deck.js';
 import { openSearch, searching } from './search.js';
-import { openSettings, settingsOpen } from './settings.js';
+import { openSettings } from './settings.js';
 import { suggested, play } from './suggest.js';
 import { thumb, reveal } from './thumb.js';
 import { spotify, here, level, setLevel } from './spotify.js';
 import './player.js';
 import { fill } from './home.js';
+import { openPrints } from './prints.js';
+import './share.js';
 import './discord.js';
 import './update.js';
 
-const $ = id => document.getElementById(id), stage = $('stage'), seek = $('seek');
+const ALL = ['home', 'prints', ...VIEWS.slice(1)], $ = id => document.getElementById(id), stage = $('stage'), seek = $('seek');
 const mmss = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };
-let view = VIEWS.includes(localStorage.view) ? localStorage.view : 'both', dragging = false, spoken = -1;
+const PAGES = ['home', 'prints']; // these cover the stage; the controls stay along the bottom
+let view = ALL.includes(localStorage.view) ? localStorage.view : 'both', dragging = false, spoken = -1;
 
-const TABS = [...VIEWS, 'focus'];
+const TABS = [...ALL, 'focus'];
 let back = 'both';
 /** 'focus' is cover and lyrics alone, full screen; leaving it returns to the view before. */
 function show(v) {
   const zen = v === 'focus', was = view === 'focus';
   if (zen && !was) back = view; else if (!zen) localStorage.view = v;
-  view = v; opts.zen = zen; setView(zen ? 'both' : v);
-  document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', v === 'home');
+  view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : Math.min(1, $('home').scrollTop / 320);
+  document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', PAGES.includes(v)); document.body.classList.toggle('at-prints', v === 'prints');
   if (zen !== was) invoke('window', { action: zen ? 'focus-on' : 'focus-off' });
-  if (v === 'home') fill();
+  if (v === 'home') fill(); if (v === 'prints') openPrints();
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v);
   document.querySelector('nav').style.setProperty('--at', TABS.indexOf(v));
 }
@@ -55,7 +58,7 @@ reveal($('cover-key'), $('cover-small')); $('cover-key').onclick = () => show('b
 on('cover', () => { document.documentElement.style.setProperty('--accent', css(accent)); thumb($('cover-small'), cover, 26, 60); });
 on('track', () => { spoken = -1; heard.fill(0); document.title = now.title ? `${now.title} · ${now.artist}` : 'Halftone'; });
 
-const isOpen = () => searching() || settingsOpen();
+const panel = () => !!document.querySelector('dialog[open]'), isOpen = () => searching() || panel();
 let over = -1, before = 0;
 function controls(time) {
   const dt = Math.min(.1, (time - before) / 1000); before = time;
@@ -73,7 +76,7 @@ let px = -1, py = -1, movedAt = 0, leaveAt = 0;
 addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; movedAt = performance.now(); });
 document.documentElement.addEventListener('pointerleave', () => { px = py = -1; });
 function hover(t) {
-  if (view === 'home') { // the controls stay put along the bottom here
+  if (PAGES.includes(view)) { // the controls stay put along the bottom here
     document.body.classList.toggle('open', !!now.title); document.body.classList.remove('docked', 'asleep'); opts.veil = false; document.body.dataset.shown = 'home'; return;
   }
   const b = coverBox, deck = $('deck'), cl = document.body.classList, was = cl.contains('open'), asleep = t - movedAt > 2600 && !dragging;
@@ -154,7 +157,7 @@ const stepRepeat = () => { if (now.repeat == null) loop.on = !loop.on; else { no
 const flipShuffle = () => { if (now.shuffle != null) { now.shuffle = !now.shuffle; control('shuffle', now.shuffle ? 1 : 0); } };
 for (const k of ['prev', 'next', 'shuffle']) icon($(k), k);
 $('shuffle').onclick = flipShuffle; $('repeat').onclick = stepRepeat; $('gear').onclick = openSettings;
-for (const [id, name] of [['gear', 'sliders'], ['glass', 'search'], ['clear', 'cross'], ['settings-close', 'cross']]) icon($(id), name);
+for (const [id, name] of [['gear', 'sliders'], ['glass', 'search'], ['clear', 'cross'], ['settings-close', 'cross'], ['share-close', 'cross']]) icon($(id), name);
 for (const b of document.querySelectorAll('[data-view]')) icon(b, b.dataset.view);
 for (const b of document.querySelectorAll('[data-win]')) icon(b, { minimize: 'minus', maximize: 'box', close: 'cross' }[b.dataset.win]);
 $('toggle').onclick = () => control('toggle'); $('prev').onclick = () => control('prev'); $('next').onclick = () => control('next');
@@ -162,7 +165,7 @@ document.addEventListener('click', e => {
   const d = e.target.closest?.('button')?.dataset;
   if (d?.view) show(d.view);
   if (d?.win === 'minimize') minimize(); else if (d?.win) invoke('window', { action: d.win });
-  if (d && !settingsOpen()) e.target.closest('button').blur(); // so Space goes back to play/pause
+  if (d && !panel()) e.target.closest('button').blur(); // so Space goes back to play/pause
 });
 stage.addEventListener('pointermove', e => stage.classList.toggle('pick', now.seekable && !!lineAt(e.clientX, e.clientY)));
 stage.addEventListener('click', e => { const l = now.seekable && lineAt(e.clientX, e.clientY); if (l) control('seek', Math.max(0, l.t - nudge())); });
@@ -177,9 +180,9 @@ addEventListener('keydown', e => {
     ' ': () => !onButton && control('toggle'), n: () => control('next'), s: flipShuffle, r: stepRepeat, p: () => control('prev'),
     ArrowRight: () => !inSeek && now.seekable && control('seek', Math.min(now.dur, clock() + 5)),
     ArrowLeft: () => !inSeek && now.seekable && control('seek', Math.max(0, clock() - 5)),
-    ArrowUp: () => !inSeek && view !== 'home' && setVol(+vol.value + .05), ArrowDown: () => !inSeek && view !== 'home' && setVol(+vol.value - .05), m: mute,
+    ArrowUp: () => !inSeek && !PAGES.includes(view) && setVol(+vol.value + .05), ArrowDown: () => !inSeek && !PAGES.includes(view) && setVol(+vol.value - .05), m: mute,
     '[': () => setNudge(nudge() - .1), ']': () => setNudge(nudge() + .1),
-    v: () => show(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]), z: () => show(view === 'focus' ? back : 'focus'), Escape: () => view === 'focus' && show(back), f: () => invoke('window', { action: 'fullscreen' }),
+    v: () => show(ALL[(ALL.indexOf(view) + 1) % ALL.length]), z: () => show(view === 'focus' ? back : 'focus'), Escape: () => view === 'focus' && show(back), f: () => invoke('window', { action: 'fullscreen' }),
   }[e.key];
   if (act && act() !== false) e.preventDefault();
 });
