@@ -1,5 +1,5 @@
 // Home: your Spotify, laid out as a wall of dotted covers. Without Spotify it offers what fits the song playing.
-import { now, on, emit, lyrics, activeLine, lyricTime } from './core.js';
+import { now, on, emit, lyrics, activeLine, lyricTime, look } from './core.js';
 import { opts } from './stage.js';
 import * as sp from './spotify.js';
 import { suggested, play } from './suggest.js';
@@ -8,7 +8,6 @@ import { icon } from './deck.js';
 
 const $ = id => document.getElementById(id), home = $('home');
 const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let fetched = 0, busy = false;
 
 function card(it, cls, n, size, i) {
@@ -37,10 +36,10 @@ const flow = $('flow').querySelector('.items');
 function turn() {
   const mid = flow.scrollLeft + flow.clientWidth / 2;
   const at = [...flow.children].map(c => [c, Math.max(-1, Math.min(1, (c.offsetLeft + c.offsetWidth / 2 - mid) / (flow.clientWidth * .55)))]);
-  for (const [c, v] of at) { c.style.transform = calm.matches ? '' : `perspective(900px) translateZ(${-Math.abs(v) * 130}px) rotateY(${-v * 46}deg)`; c.style.opacity = 1 - Math.abs(v) * .5; }
+  for (const [c, v] of at) { c.style.transform = look.calm ? '' : `perspective(900px) translateZ(${-Math.abs(v) * 130}px) rotateY(${-v * 46}deg)`; c.style.opacity = 1 - Math.abs(v) * .5; }
 }
 flow.addEventListener('scroll', () => requestAnimationFrame(turn), { passive: true }); addEventListener('resize', turn);
-const step = d => flow.scrollBy({ left: d * (flow.firstChild?.offsetWidth || 200) * 2, behavior: calm.matches ? 'auto' : 'smooth' });
+const step = d => flow.scrollBy({ left: d * (flow.firstChild?.offsetWidth || 200) * 2, behavior: look.calm ? 'auto' : 'smooth' });
 icon($('flow-back'), 'back'); icon($('flow-on'), 'on'); $('flow-back').onclick = () => step(-1); $('flow-on').onclick = () => step(1);
 function front(name, items) {
   section('flow', name, items, 'record', 44, 208);

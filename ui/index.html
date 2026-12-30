@@ -77,10 +77,14 @@
     <label class="row">Suggest songs while music plays<input type="checkbox" role="switch" id="suggest-on"></label>
     <fieldset class="row"><legend>Without Spotify connected, open songs in</legend><div class="pick"><label><input type="radio" name="playin" value="">what’s playing</label><label><input type="radio" name="playin" value="spotify">Spotify</label><label><input type="radio" name="playin" value="youtube">YouTube Music</label></div></fieldset></section>
   <section><h3>Desktop widget</h3>
-    <fieldset class="row"><legend>When Halftone is minimized, show it</legend><div class="pick"><label><input type="radio" name="widget" value="desktop">on the desktop</label><label><input type="radio" name="widget" value="top">over every app</label><label><input type="radio" name="widget" value="off">never</label></div></fieldset></section>
+    <fieldset class="row"><legend>When Halftone is minimized, show it</legend><div class="pick"><label><input type="radio" name="widget" value="desktop">on the desktop</label><label><input type="radio" name="widget" value="top">over every app</label><label><input type="radio" name="widget" value="off">never</label></div></fieldset>
+    <label class="row">Start with Windows, minimized<input type="checkbox" role="switch" id="boot"></label></section>
+  <section><h3>Dots</h3>
+    <fieldset class="row"><legend>Shape of the dots in the cover</legend><div class="pick"><label><input type="radio" name="dots" value="">classic</label><label><input type="radio" name="dots" value="round">round</label><label><input type="radio" name="dots" value="square">square</label><label><input type="radio" name="dots" value="ring">ring</label><label><input type="radio" name="dots" value="ink">ink</label></div></fieldset></section>
   <section><h3>Lyrics and motion</h3>
     <div class="row"><span>Lyric timing for this song</span><div class="step"><button data-nudge="-0.1" aria-label="Lyrics later">&#x2212;</button><button data-nudge="0" id="offset" title="Reset to zero"></button><button data-nudge="0.1" aria-label="Lyrics earlier">+</button></div></div>
-    <fieldset class="row"><legend>Camera</legend><div class="pick"><label><input type="radio" name="camera" value="drift">drifting</label><label><input type="radio" name="camera" value="still">still</label></div></fieldset></section>
+    <fieldset class="row"><legend>Camera</legend><div class="pick"><label><input type="radio" name="camera" value="drift">drifting</label><label><input type="radio" name="camera" value="still">still</label></div></fieldset>
+    <fieldset class="row"><legend>Motion. Less is calmer, and lighter on slower PCs</legend><div class="pick"><label><input type="radio" name="motion" value="">full</label><label><input type="radio" name="motion" value="less">less</label></div></fieldset></section>
   <section><h3>Updates</h3>
     <div class="row"><p id="up-say" role="status"></p><button class="do" id="up-go">Check now</button></div>
     <label class="row">Update by itself<input type="checkbox" role="switch" id="up-on"></label></section>

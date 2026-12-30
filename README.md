@@ -22,13 +22,14 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 ## Features
 
 - **Follows your music.** Start a song in Spotify, YouTube Music or a browser tab and Halftone picks it up. No account needed.
-- **Live lyrics.** Timed line by line, moving with the song. Click a line to jump to it.
-- **Covers made of dots.** Album art is redrawn as thousands of dots that react to the sound. Point at one to see the real picture.
-- **Desktop widget.** Minimize Halftone and the song, its current lyric line and its progress stay on your desktop.
+- **Live lyrics.** Timed line by line. Letters fly in and land as each line comes up, and sung lines break into dots. Click a line to jump to it.
+- **Covers made of dots.** Album art is redrawn as thousands of dots that react to the sound. When the song changes, the dots of the old cover fly off and build the new one. Choose classic, round, square, ring or ink dots.
+- **Desktop widget.** Minimize Halftone and the song, its current lyric line and its progress stay on your desktop. It can start with Windows too.
 - **Discord status.** Friends see the song, the cover and the line being sung.
 - **Spotify built in.** Search, play and queue songs, and open your playlists, recent albums and top songs. With Premium, music plays inside Halftone.
 - **Suggestions.** Songs that fit what is playing, one click away. When a song ends, Spotify's own picks follow, or similar songs if Spotify has none.
 - **Focus mode.** Only the cover and the lyrics, full screen.
+- **Less motion.** One setting for a calmer picture that is also lighter on slower PCs.
 
 | Cover and lyrics | Lyrics only |
 | :---: | :---: |

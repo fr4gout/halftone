@@ -1,5 +1,5 @@
 // The settings panel: everything you set once, plus the Spotify and Discord connections.
-import { on, emit, nudge, setNudge, now, invoke } from './core.js';
+import { on, emit, nudge, setNudge, now, invoke, look, relook } from './core.js';
 import * as sp from './spotify.js';
 import { discord, refresh } from './discord.js';
 import { refresh as resuggest } from './suggest.js';
@@ -16,9 +16,13 @@ const attempt = async (id, busy, work) => { say(id, busy); try { await work(); }
 function radio(name, value, set) { for (const r of document.getElementsByName(name)) { r.checked = r.value === value; r.onchange = () => set(r.value); } }
 const motion = () => { opts.hold = localStorage.camera === 'still'; };
 radio('camera', localStorage.camera || 'drift', v => { localStorage.camera = v; motion(); }); motion();
+radio('motion', localStorage.motion || '', v => { localStorage.motion = v; relook(); });
+radio('dots', look.dots, v => { localStorage.dots = v; relook(); });
 radio('playin', localStorage.playIn || '', v => { localStorage.playIn = v; });
 const widget = () => invoke('window', { action: 'widget-' + (localStorage.widget || 'desktop') });
 radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); widget();
+const boot = async set => { try { $('boot').checked = !!await invoke('startup', { set }); } catch { $('boot').checked = false; $('boot').disabled = true; } }; // Windows keeps this one
+boot(null); $('boot').onchange = e => boot(e.target.checked);
 $('suggest-on').checked = localStorage.suggest !== '0';
 $('suggest-on').onchange = e => { localStorage.suggest = e.target.checked ? '1' : '0'; resuggest(); };
 

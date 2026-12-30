@@ -7,6 +7,23 @@ export const lyrics = { state: 'idle', synced: false, lines: [] };
 export const invoke = (cmd, args) => T ? T.core.invoke(cmd, args) : demo?.invoke(cmd, args);
 let demo, base = 0, at = 0, key = '';
 
+/* How things look, shared by the window and the widget: the shape of the dots, and whether to hold still. */
+export const DOTS = ['', 'round', 'square', 'ring', 'ink'];
+export const look = { calm: false, less: false, dots: '' };
+const wants = globalThis.document && matchMedia('(prefers-reduced-motion: reduce)');
+export function relook() {
+  look.less = localStorage.motion === 'less'; look.calm = look.less || wants.matches; look.dots = DOTS.includes(localStorage.dots) ? localStorage.dots : '';
+  document.documentElement.classList.toggle('calm', look.calm);
+}
+if (wants) { relook(); wants.addEventListener('change', relook); addEventListener('storage', relook); }
+
+/** Pairs every dot of one picture with a dot of another by brightness. Answers, for each place in b, the place in a its dot comes from. */
+export function pair(a, b) {
+  const rank = l => Uint32Array.from(l, (v, i) => Math.min(255, v) << 22 | Math.random() * 256 << 14 | i).sort(), from = rank(a), to = rank(b), out = new Float32Array(b.length);
+  for (let i = 0; i < to.length; i++) out[to[i] & 16383] = from[i] & 16383;
+  return out;
+}
+
 /* ---------- lyrics: pure functions, covered by core.test.mjs ---------- */
 
 export function parseLrc(src) {

@@ -1,43 +1,60 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
-import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack } from './core.js';
+import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, DOTS } from './core.js';
 import { drifter, director, heading } from './camera.js';
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const canvas = document.getElementById('stage');
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
-const COVER = 128, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, PAD = 24, UNIT = 285; // UNIT: texture px per world unit
+const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100 }, FONT = 96, CELL = 6, ROW = 120, WRAP = 1420, PAD = 24, UNIT = 285; // UNIT: texture px per world unit
 
 /* ---------- shaders ---------- */
 
 const NOISE = `float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`;
 
 const wallVS = `#version 300 es
-uniform mat4 mvp; uniform sampler2D from, to, spec; uniform float mixv, time, unit, calm, dim, veil; uniform int n;
+layout(location=0) in float src;
+uniform mat4 mvp; uniform sampler2D from, to, spec; uniform float mixv, time, unit, calm, dim, veil, leave; uniform vec4 away; uniform vec3 tint; uniform int n, style;
 out vec3 col; out float lum;
 ${NOISE}
 void main(){
-  vec2 cell = vec2(gl_VertexID % n, gl_VertexID / n), g = (cell + .5) / float(n);
-  float r = length(g - .5), h = hash(cell);
-  // New art washes in from the centre, each dot leaving on its own beat.
-  float k = smoothstep(0., .35, mixv * 1.35 - r * .8 - h * .35);
-  vec3 c = mix(texture(from, g).rgb, texture(to, g).rgb, k);
+  int was = int(src + .5);
+  vec2 cell = vec2(gl_VertexID % n, gl_VertexID / n), to2 = (cell + .5) / float(n);
+  vec2 from2 = calm > .5 ? to2 : (vec2(was % n, was / n) + .5) / float(n);
+  float h = hash(cell);
+  // The dots of the old cover fly off and build the new one, each leaving on its own beat.
+  float k = smoothstep(0., 1., mixv * 1.6 - .6 * (length(to2 - .5) * .7 + h * .5)), fly = 4. * k * (1. - k) * (1. - calm);
+  vec2 way = to2 - from2, g = mix(from2, to2, k) + vec2(-way.y, way.x) * fly * (.18 + h * .3);
+  float r = length(g - .5);
+  vec3 c = mix(texture(from, from2).rgb, texture(to, to2).rgb, k);
   float l = dot(c, vec3(.3, .59, .11));
   float s = texture(spec, vec2(clamp(r * 1.35, .01, .99), .5)).r;
-  float fly = sin(k * 3.14159) * (1. - calm);
   vec3 p = vec3((g.x - .5) * 6., (.5 - g.y) * 6., l * .7 + s * s * (.12 + l * .75) * (1. - calm));
   float a = h * 6.283 + time * .4;
-  p += vec3(cos(a) * .7, sin(a) * .7, 1.8 * h) * fly;
+  p += vec3(cos(a) * .25, sin(a) * .25, .3 + 1.7 * h) * fly;
   vec2 e = smoothstep(vec2(.5), vec2(.36), abs(g - .5));
   float fade = e.x * e.y * (1. - veil * smoothstep(.36, .6, g.y)); // dots step aside for the controls
   gl_Position = mvp * vec4(p, 1.);
   lum = l * fade;
-  col = c * (.62 + .22 * l + s * .3) * fade * dim;
-  gl_PointSize = max(1., unit * 6. / float(n) * (.3 + .46 * sqrt(l) + s * .1) / gl_Position.w);
+  col = (style == 4 ? mix(vec3(1., .97, .9), tint, .7) * (.4 + .16 * l) : c * (.62 + .22 * l + s * .3)) * fade * dim;
+  float size = style == 0 ? .3 + .46 * sqrt(l) + s * .1 : style == 3 ? .42 + .56 * sqrt(l) + s * .1 : style == 4 ? 1.05 * sqrt(l) + s * .06 : style == 2 ? .16 + .62 * sqrt(l) + s * .08 : .16 + .76 * sqrt(l) + s * .1;
+  gl_PointSize = max(1., unit * 6. / float(n) * size / gl_Position.w);
+  // Minimizing: every dot heads for its place in the widget.
+  if (leave > 0.) {
+    float e = clamp(leave * 1.5 - .5 * (h * .6 + (1. - g.x) * .4), 0., 1.); e = e * e * (3. - 2. * e);
+    vec2 at = gl_Position.xy / gl_Position.w, there = away.xy + (g - .5) * vec2(1., -1.) * away.zw, d = there - at;
+    at = mix(at, there, e) + vec2(-d.y, d.x) * 4. * e * (1. - e) * (h - .5) * .35;
+    gl_Position = vec4(at * gl_Position.w, gl_Position.zw); gl_PointSize = max(1., gl_PointSize * (1. - e * .72));
+    if (leave >= 1.) gl_Position = vec4(2., 2., 2., 1.); // the widget has them now
+  }
 }`;
 const wallFS = `#version 300 es
-precision mediump float; in vec3 col; in float lum; out vec4 o;
+precision highp float; in vec3 col; in float lum; out vec4 o; uniform highp int style;
 void main(){
   vec2 p = abs(gl_PointCoord - .5);
+  if (style > 0) {
+    float d = style == 2 ? max(p.x, p.y) : length(p), w = fwidth(gl_PointCoord.x), a = smoothstep(.5, .5 - w * 1.2, d);
+    if (style == 3) a *= smoothstep(.24 - w * .6, .24 + w * .6, d);
+    o = vec4(col * a, a); return;
+  }
   // Terminal glyphs by brightness: dot, plus, block.
   float dotg = step(length(p), .3), plus = step(min(p.x, p.y), .13), block = step(max(p.x, p.y), .43);
   float a = lum < .16 ? dotg : lum < .5 ? plus : block;
@@ -46,11 +63,28 @@ void main(){
 }`;
 
 const lineVS = `#version 300 es
-uniform mat4 mvp; uniform vec4 box; out vec2 uv;
-void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = mvp * vec4(box.x + uv.x * box.z, box.y - uv.y * box.w, 0., 1.); }`;
+layout(location=0) in vec3 part; // one letter: left and right edge in texture px, row
+uniform mat4 mvp; uniform vec4 box; uniform vec2 px; uniform float rows, land, sung, lift; out vec2 uv; out float seen;
+${NOISE}
+void main(){
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1), mid = vec2((part.x + part.y) * .5 / px.x, (part.z + .5) / rows), id = vec2(part.x * .37 + 1., part.z + 3.);
+  uv = vec2(mix(part.x, part.y, q.x) / px.x, (part.z + q.y) / rows);
+  vec3 p = vec3(box.x + uv.x * box.z, box.y - uv.y * box.w, 0.);
+  // Letters fly in one after another, go a touch too far and settle. u: how far from its place, 1 to 0.
+  float h1 = hash(id), h2 = hash(id + 7.1), h3 = hash(id + 13.7), e = clamp(land * 1.7 - .7 * (mid.x * .7 + h1 * .3), 0., 1.), b = e - 1., u = -(2.4 * b + 1.4) * b * b;
+  if (u != 0.) {
+    vec2 c = vec2(box.x + mid.x * box.z, box.y - mid.y * box.w), d = (p.xy - c) * (1. + u * 1.2);
+    float a = u * (h1 - .5) * 4.;
+    p = vec3(c + vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + u * vec2((h2 - .3) * 2.8, (h3 - .8) * 2.), u * (.8 + h2 * 2.2));
+  }
+  float ahead = (sung - (part.z + mid.x) / rows) * rows;
+  p.z += lift * exp(-pow(ahead * 7., 2.)); // the letter being sung leans out
+  seen = smoothstep(0., .35, e);
+  gl_Position = mvp * vec4(p, 1.);
+}`;
 const lineFS = `#version 300 es
-precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D tex, spec; uniform float wave; uniform vec2 px; uniform float rows, sung, act, alpha, time; uniform vec3 tint;
+precision highp float; in vec2 uv; in float seen; out vec4 o;
+uniform sampler2D tex, spec; uniform float wave, square; uniform vec2 px; uniform float rows, sung, act, alpha, time; uniform vec3 tint;
 ${NOISE}
 void main(){
   vec2 p = uv * px, cell = floor(p / ${CELL}.), mid = (cell + .5) * ${CELL}.;
@@ -63,12 +97,27 @@ void main(){
   float fw = fwidth(p.x) / ${CELL}.;
   float loud = wave * texture(spec, vec2(.02 + mid.x / px.x * .75, .5)).r;
   float r = .52 * sqrt(s) * (1. + edge * .5) * mix(1., .62 + loud * .6, wave);
-  float dots = smoothstep(r + fw * .6, r - fw * .6, length(p - mid) / ${CELL}.) * step(.12, s);
+  vec2 q = abs(p - mid) / ${CELL}.;
+  float dots = smoothstep(r + fw * .6, r - fw * .6, mix(length(q), max(q.x, q.y) * 1.12, square)) * step(.12, s);
   dots = mix(dots, s * .75, smoothstep(.45, .9, fw));     // too small to resolve: fall back to a tone
   float crisp = texture(tex, uv).a;
   float a = mix(dots, crisp, solid);
   vec3 c = mix(mix(tint, vec3(.8, .84, .84), .45), vec3(1., .985, .96), solid) + tint * (edge * 1.2 + loud * .8);
-  o = vec4(c, 1.) * a * alpha * mix(.62 + act * .3, 1., solid);
+  o = vec4(c, 1.) * a * alpha * seen * mix(.62 + act * .3, 1., solid);
+}`;
+// A line that has been sung: its dots come loose, left to right, and blow away.
+const looseVS = `#version 300 es
+uniform mat4 mvp; uniform vec4 box; uniform sampler2D tex; uniform vec2 px; uniform float gone, unit, alpha; uniform vec3 tint; out vec4 col;
+${NOISE}
+void main(){
+  int cols = int(px.x) / ${CELL}; vec2 cell = vec2(gl_VertexID % cols, gl_VertexID / cols), mid = (cell + .5) * ${CELL}. / px;
+  float s = textureLod(tex, mid, 1.).a; col = vec4(0.);
+  if (s < .12) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; return; }
+  float h = hash(cell), h2 = hash(cell + 31.7), h3 = hash(cell + 77.3), e = clamp(gone * 1.7 - .7 * (mid.x * .65 + h * .35), 0., 1.), k = e * e;
+  vec3 p = vec3(box.x + mid.x * box.z, box.y - mid.y * box.w, 0.) + vec3((h2 - .3) * 1.7, (h3 - .22) * 1.3, h * 1.8) * k + vec3(sin(e * 5. + h * 6.28), cos(e * 4. + h2 * 6.28), 0.) * .14 * e;
+  gl_Position = mvp * vec4(p, 1.);
+  gl_PointSize = max(1., unit * ${CELL / UNIT} * (.6 + .6 * s) * (1. - k * .55) / gl_Position.w);
+  col = vec4(mix(vec3(1., .985, .96), tint, smoothstep(0., .5, e)) * alpha * pow(1. - e, 1.4) * smoothstep(0., .08, gone) * .85, 1.);
 }`;
 
 const dustVS = `#version 300 es
@@ -120,7 +169,7 @@ let built = false, warmFrames = 0, fence, warmed;
 /** Settles once the first pictures are on screen, so nothing else animates into the start-up hitch. */
 export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); });
 function build() {
-  const all = [wall, line, dust, blur, final];
+  const all = [wall, line, loose, dust, blur, final];
   if (parallel && !all.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
   for (const { p, u } of all) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join('\n'));
@@ -128,9 +177,13 @@ function build() {
   }
   return built = true;
 }
-const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), dust = program(dustVS, dotFS);
+const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, dotFS);
 const blur = program(fullVS, blurFS), final = program(fullVS, finalFS);
-gl.bindVertexArray(gl.createVertexArray());
+const plain = gl.createVertexArray(), wallShape = gl.createVertexArray(), wallFrom = gl.createBuffer();
+/** A vertex array with one float attribute, size numbers each, stepping once per vertex or per instance. */
+function shape(vao, buffer, size, per) { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(0, per); gl.bindVertexArray(plain); }
+gl.bindBuffer(gl.ARRAY_BUFFER, wallFrom); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER), gl.DYNAMIC_DRAW); shape(wallShape, wallFrom, 1, 0);
+gl.bindVertexArray(plain);
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
 function texture(filter = gl.LINEAR) {
@@ -167,13 +220,17 @@ function finish(time, W, H, split) {
 }
 /* ---------- cover ---------- */
 
-let art = [texture(), texture()], artMix = 1;
+let art = [texture(), texture()], artMix = 1, shown = new Uint8ClampedArray(COVER * COVER * 4), grid = COVER;
 for (const t of art) { bind(0, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); }
 const spec = texture(), level = new Float32Array(48), specBytes = new Uint8Array(48 * 4);
 on('cover', () => {
   art.reverse(); bind(0, art[1]);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cover);
-  artMix = 0;
+  artMix = 0; grid = GRID[look.dots];
+  const next = cover.getContext('2d').getImageData(0, 0, COVER, COVER).data;
+  const light = d => Array.from({ length: grid * grid }, (_, i) => { const x = (i % grid + .5) / grid * COVER | 0, y = ((i / grid | 0) + .5) / grid * COVER | 0, o = (y * COVER + x) * 4; return d[o] * .3 + d[o + 1] * .59 + d[o + 2] * .11; });
+  gl.bindBuffer(gl.ARRAY_BUFFER, wallFrom); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pair(light(shown), light(next)));
+  shown = next;
 });
 
 /* ---------- lyric lines ---------- */
@@ -198,28 +255,36 @@ function wrap(text, width = WRAP) {
 }
 /* The title in lights: opens each song, and stands in whenever there are no words to show. */
 let card = [], cardOn = 0;
+/* Lines on their way out. A line hands its texture over when it is done, so it can come back later as if new. */
+let ghosts = [];
+function drop(r) { if (r.tex) { gl.deleteTexture(r.tex); gl.deleteVertexArray(r.vao); gl.deleteBuffer(r.buf); r.tex = null; } }
+function burst(r) {
+  if (!r.tex) return;
+  if (look.calm || !r.at || !(r.alpha > .1)) return drop(r);
+  ghosts.push({ ...r, gone: 0, act: r.act ?? 1 - r.wave }); r.tex = null; r.alpha = r.land = 0;
+}
 function makeCard() {
-  for (const r of card) if (r.tex) gl.deleteTexture(r.tex);
+  card.forEach(burst);
   card = []; if (!now.title) return;
   const { title, artist } = cleanTrack(now.title, now.artist);
   // Biggest size that keeps words whole and stays within three rows.
   const words = title.split(/\s+/), fits = z => { const w = WRAP / z; pen.font = face; return words.every(x => pen.measureText(x).width <= w) && wrap(title, w).length <= 3; };
   const size = [2.1, 1.7, 1.35, 1.05, .8].find(fits) ?? .7, big = wrap(title, WRAP / size), small = wrap(artist || ' ', WRAP / .62).slice(0, 2);
   const h = big.length * ROW / UNIT, h2 = small.length * ROW / UNIT, top = (h * size + .15 + h2 * .62) / 2;
-  card = [{ wrapped: big, h, size, y: top - h * size / 2, wave: 1 }];
-  if (small.length) card.push({ wrapped: small, h: h2, size: .62, y: top - h * size - .15 - h2 * .31, wave: 0 });
+  card = [{ wrapped: big, land: -.45, h, size, y: top - h * size / 2, wave: 1 }];
+  if (small.length) card.push({ wrapped: small, land: -.45, h: h2, size: .62, y: top - h * size - .15 - h2 * .31, wave: 0 });
 }
 on('track', makeCard);
 const cardWanted = lt => card.length && mode !== 'cover' && (!rows.length || (lyrics.synced && rows[0].t > 3 && lt < rows[0].t - 1.1));
 export const titleOnStage = () => cardOn > .5;
 
 function layout() {
-  for (const r of rows) if (r.tex) gl.deleteTexture(r.tex);
+  rows.forEach(burst);
   let y = 0; const trail = [[0, 0, 0, 0]];
   // Long breaks get their own line: three dots that light up one by one until the singing returns.
   const lines = lyrics.lines.flatMap((l, i, all) => { const next = all[i + 1]?.t; return lyrics.synced && next - l.end > 5 ? [l, { t: l.end + .3, end: next, text: '● ● ●', rest: true }] : [l]; });
   rows = lines.map(l => {
-    const wrapped = wrap(l.text), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, seenY: -y - 4, spot: heading(trail) }; // each line hangs at its own place and angle, so reaching it is always a new move
+    const wrapped = wrap(l.text), h = (wrapped.length * ROW) / UNIT, r = { ...l, wrapped, y, h, act: 0, land: 0, alpha: 0, seenY: -y - 4, spot: heading(trail) }; // each line hangs at its own place and angle, so reaching it is always a new move
     y += h + .52;
     return r;
   });
@@ -238,6 +303,14 @@ function ink(r) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pen.canvas);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.generateMipmap(gl.TEXTURE_2D);
+  // Where the letters are. Joined scripts travel word by word, right-to-left ones as a whole row.
+  const parts = r.wrapped.flatMap((s, row) => {
+    const bits = /[\u0590-\u08ff]/.test(s) ? [s] : /[\u0900-\u109f\u1780-\u17ff]/.test(s) ? s.split(/(?<=\s)/) : Array.from(new Intl.Segmenter().segment(s), x => x.segment);
+    let said = '', x = 0;
+    return bits.flatMap((b, i) => { const from = x; said += b; x = i === bits.length - 1 ? w : PAD + pen.measureText(said).width; return [from, x, row]; });
+  });
+  r.count = parts.length / 3; r.vao = gl.createVertexArray(); r.buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, r.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(parts), gl.STATIC_DRAW); shape(r.vao, r.buf, 3, 1);
 }
 
 /* ---------- matrices (column-major) ---------- */
@@ -265,7 +338,7 @@ const cam = { eye: [0, 0, 16], at: [0, 0, 0], roll: 0 }, mouse = { x: 0, y: 0, p
 let scroll = 0, browse = 0, browseUntil = 0, bass = 0, gain = .5, group = place(0, 0, 0), vp = null;
 let narrow = 0, veil = 0, spread = 0;
 const SPOT = [.75, .5, .15]; // how far lines may sit apart: sideways, in depth, turned
-export const opts = { veil: false, hold: false, zen: false, sunk: 0 };
+export const opts = { veil: false, hold: false, zen: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] }; // away: where the widget's cover is, in this window's own -1 to 1 coordinates
 const drift = drifter(), direct = director();
 let pen01 = 0; // how far along its line the singing is, smoothed
 /** Where the cover sits on screen, or null when it is out of shot. */
@@ -290,8 +363,8 @@ function shot(aspect, t) {
 const ease = (dt, speed) => 1 - Math.exp(-dt * speed);
 let last = performance.now();
 export function draw(t = performance.now()) {
-  const dt = Math.min(.05, (t - last) / 1000), time = t / 1000, still = calm.matches ? 1 : 0; last = t;
-  const dpr = Math.min(devicePixelRatio, 2), W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
+  const dt = Math.min(.05, (t - last) / 1000), time = t / 1000, still = look.calm ? 1 : 0; last = t;
+  const dpr = Math.min(devicePixelRatio, look.less ? 1 : 2), W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
   if (!W || !H || (!built && !build())) return;
   if (warmed) { // the first draws are slow on the graphics card itself: wait until it says it has finished them
     if (++warmFrames === 4) fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -314,7 +387,7 @@ export function draw(t = performance.now()) {
   if (!synced && n) goal = total * (now.dur ? lt / now.dur : 0); // untimed: drift with the song
   if (t > browseUntil) browse *= 1 - ease(dt, 5);
   goal = Math.min(total, Math.max(0, goal + browse));
-  scroll += (goal - scroll) * ease(dt, 6);
+  const rise = (goal - scroll) * ease(dt, 6); scroll += rise;
 
   /* camera */
   const s = shot(aspect, time), live = still || opts.hold ? 0 : 1, [turn, tilt, reach, roll] = drift(dt);
@@ -329,7 +402,8 @@ export function draw(t = performance.now()) {
   }
   const yaw = (s.swing || 0) + live * (turn * .13 * (1 - spread * .6) + mouse.x * .05) + m[0] * spread;
   const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .035) + m[1] * spread;
-  artMix = Math.min(1, artMix + dt / (still ? .25 : 1.5));
+  artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
+  opts.leave = Math.min(1, Math.max(0, opts.leave + (opts.leaving ? dt / .5 : -dt / 1.1)));
   const dive = Math.sin(artMix * Math.PI); // a new cover pulls the camera through the scattering dots
   const d = s.d * (1 + live * (.035 + reach * .045 - dive * .22)) * (1 + (m[3] - 1) * spread);
   const eye = [s.at[0] + Math.sin(yaw) * d, s.at[1] + Math.sin(pitch) * d, s.at[2] + Math.cos(yaw) * d];
@@ -357,47 +431,65 @@ export function draw(t = performance.now()) {
   gl.uniformMatrix4fv(wall.u.mvp, false, wm);
   bind(0, art[0]); bind(1, art[1]);
   gl.uniform1i(wall.u.from, 0); gl.uniform1i(wall.u.to, 1); gl.uniform1i(wall.u.spec, 2);
-  gl.uniform1i(wall.u.n, COVER); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
+  gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
   gl.uniform1f(wall.u.dim, (shownView() === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : shownView() === 'lyrics' ? .35 : 1) * (now.playing ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * (behind ? 1.25 : 1));
-  gl.drawArrays(gl.POINTS, 0, COVER * COVER);
+  gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
 
   /* title card */
-  cardOn += ((cardWanted(lt) && shownView() !== 'home' ? 1 : 0) - cardOn) * ease(dt, 3.5);
-  gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time);
+  const titled = cardWanted(lt) && shownView() !== 'home', stay = (1 - opts.leave) ** 3; // words clear out when the window is on its way down
+  if (!titled && shownView() !== 'home' && shownView() !== 'cover') card.forEach(burst);
+  cardOn += ((titled ? 1 : 0) - cardOn) * ease(dt, 3.5);
+  gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time); gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0); gl.uniform1f(line.u.lift, 0);
   group = narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13);
   const base = mul(vp, group), hideAll = shownView() === 'cover' || shownView() === 'home';
-  if (cardOn > .01) for (const r of card) {
-    if (!r.tex) ink(r);
-    bind(0, r.tex); gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
-    gl.uniformMatrix4fv(line.u.mvp, false, mul(base, place(-PAD / UNIT * r.size, r.y + (1 - cardOn) * .5, bass * .25 * r.wave, 0, r.size)));
-    gl.uniform4f(line.u.box, 0, r.h / 2, r.w / UNIT, r.h); gl.uniform2f(line.u.px, r.w, r.wrapped.length * ROW); gl.uniform1f(line.u.rows, r.wrapped.length);
-    gl.uniform1f(line.u.sung, 1.2); gl.uniform1f(line.u.act, r.wave ? 0 : 1); gl.uniform1f(line.u.alpha, cardOn * (r.wave ? 1.5 : .75));
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  /** One line of words, letter by letter. */
+  const write = (r, mvp, sung, act, alpha) => {
+    r.box = [0, r.h / 2, r.w / UNIT, r.h]; bind(0, r.tex);
+    gl.uniformMatrix4fv(line.u.mvp, false, mvp); gl.uniform4fv(line.u.box, r.box); gl.uniform2f(line.u.px, r.w, r.wrapped.length * ROW); gl.uniform1f(line.u.rows, r.wrapped.length);
+    gl.uniform1f(line.u.land, still ? 1 : r.land); gl.uniform1f(line.u.sung, sung); gl.uniform1f(line.u.act, act); gl.uniform1f(line.u.alpha, alpha * stay);
+    gl.bindVertexArray(r.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, r.count);
+  };
+  if (cardOn > .01 && titled) for (const r of card) {
+    if (!r.tex) { bind(0, null); ink(r); }
+    r.land = Math.min(1, r.land + dt / 1.1); r.alpha = cardOn; gl.uniform1f(line.u.wave, r.wave * (now.playing ? 1 : .3));
+    r.at = place(-PAD / UNIT * r.size, r.y, bass * .25 * r.wave, 0, r.size);
+    write(r, mul(base, r.at), 1.2, r.wave ? 0 : 1, cardOn * (r.wave ? 1.5 : .75));
   }
   gl.uniform1f(line.u.wave, 0);
 
-  /* lyrics */
+  /* lyrics: the line being sung and the next two. A new one flies in as each turn comes, and a sung one breaks up. */
+  const reading = t < browseUntil || !synced;
   for (let i = 0; i < n; i++) {
     const r = rows[i], off = r.y + r.h / 2 - scroll, dist = Math.abs(off), rank = Math.min(8, Math.abs(i - Math.max(0, active)));
+    const done = !still && !reading && i < active, waiting = !still && !reading && i > active + 2;
+    if (done && r.act > .3) burst(r);
     r.act += ((i === active ? 1 : 0) - r.act) * ease(dt, 7);
     const want = -off;
     // Neighbours follow the active line a beat late, so the column flexes instead of sliding as a slab.
     r.seenY = still || Math.abs(want - r.seenY) > 6 ? want : r.seenY + (want - r.seenY) * ease(dt, 11 - rank * .9);
-    if (dist > 5) { if (dist > 9 && r.tex) { gl.deleteTexture(r.tex); r.tex = null; } r.alpha = 0; continue; }
-    if (!r.tex) { bind(0, null); ink(r); }
-    const reading = t < browseUntil || !synced;
+    if (dist > 5) { if (dist > 9) drop(r); r.alpha = r.land = 0; continue; }
     const fade = Math.max(0, 1 - dist / (reading ? 4 : 3.7)) ** (reading ? .7 : .95), past = i < active && !reading ? .65 : 1;
-    r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, 6);
-    if (r.alpha < .01) continue;
+    r.alpha = (r.alpha ?? 0) + ((hideAll || cardOn > .4 || done || waiting ? 0 : Math.max(fade * past, r.act)) - (r.alpha ?? 0)) * ease(dt, 6);
+    if (r.alpha < .01) { if (done || waiting) r.land = 0; continue; }
+    if (!r.tex) { bind(0, null); ink(r); }
+    r.land = Math.min(1, r.land + dt / (reading ? .3 : .95));
     const span = r.rest ? r.end - r.t : Math.min(r.end - r.t, .7 + r.text.length * .12) * .94, sung = Math.min(1, Math.max(0, (lt - r.t) / span));
     const scale = 1 + r.act * .1;
-    r.mvp = mul(base, place(-PAD / UNIT + r.spot[0] * SPOT[0] * spread, r.seenY, r.act * .45 - Math.min(3, dist) * .28 + r.spot[1] * SPOT[1] * spread, r.spot[2] * SPOT[2] * spread, scale));
-    r.box = [0, r.h / 2, r.w / UNIT, r.h];
-    bind(0, r.tex);
-    gl.uniformMatrix4fv(line.u.mvp, false, r.mvp); gl.uniform4fv(line.u.box, r.box);
-    gl.uniform2f(line.u.px, r.w, r.wrapped.length * ROW); gl.uniform1f(line.u.rows, r.wrapped.length);
-    gl.uniform1f(line.u.sung, i === active ? sung * 1.12 : 1.2); gl.uniform1f(line.u.act, r.act); gl.uniform1f(line.u.alpha, r.alpha);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    r.at = place(-PAD / UNIT + r.spot[0] * SPOT[0] * spread, r.seenY, r.act * .45 - Math.min(3, dist) * .28 + r.spot[1] * SPOT[1] * spread, r.spot[2] * SPOT[2] * spread, scale); r.mvp = mul(base, r.at);
+    gl.uniform1f(line.u.lift, still || i !== active ? 0 : r.act * .16);
+    write(r, r.mvp, i === active ? sung * 1.12 : 1.2, r.act, r.alpha);
+  }
+
+  /* what is left of the lines before */
+  ghosts = ghosts.filter(r => (r.gone += dt / (r.wave == null ? 1.35 : .95)) < 1 && !hideAll || drop(r));
+  for (const r of ghosts) { r.at[13] += rise * .95 + dt * .35; r.m = mul(base, r.at); } // up and out of the way of the line that follows
+  gl.uniform1f(line.u.lift, 0);
+  for (const r of ghosts) if (r.gone < .1) write(r, r.m, 1.2, r.act, Math.min(1, r.alpha) * (1 - r.gone * 10));
+  gl.bindVertexArray(plain); gl.useProgram(loose.p); gl.uniform1i(loose.u.tex, 0); gl.uniform3fv(loose.u.tint, accent);
+  for (const r of ghosts) {
+    bind(0, r.tex); gl.uniformMatrix4fv(loose.u.mvp, false, r.m); gl.uniform4fv(loose.u.box, r.box); gl.uniform2f(loose.u.px, r.w, r.wrapped.length * ROW);
+    gl.uniform1f(loose.u.gone, r.gone); gl.uniform1f(loose.u.unit, unit * r.at[5]); gl.uniform1f(loose.u.alpha, Math.min(1, r.alpha) * stay * (r.wave ? 1 : .4 + .6 * r.act)); // a line still waiting its turn leaves as quietly as it looked
+    gl.drawArrays(gl.POINTS, 0, r.w / CELL * r.wrapped.length * ROW / CELL);
   }
   finish(time, W, H, still ? 0 : .005 + bass * .006);
 }

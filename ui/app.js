@@ -1,4 +1,4 @@
-import { hands, now, cover, lyrics, accent, css, on, clock, control, invoke, appName, nudge, setNudge, activeLine, lyricTime, start, loop } from './core.js';
+import { hands, now, cover, lyrics, accent, css, on, clock, control, invoke, appName, nudge, setNudge, activeLine, lyricTime, start, loop, look } from './core.js';
 import { draw, setView, lineAt, VIEWS, titleOnStage, coverBox, opts, shownView } from './stage.js';
 import { icon, playKey, ripple, meter, line, listen, heard } from './deck.js';
 import { openSearch, searching } from './search.js';
@@ -161,7 +161,7 @@ $('toggle').onclick = () => control('toggle'); $('prev').onclick = () => control
 document.addEventListener('click', e => {
   const d = e.target.closest?.('button')?.dataset;
   if (d?.view) show(d.view);
-  if (d?.win) invoke('window', { action: d.win });
+  if (d?.win === 'minimize') minimize(); else if (d?.win) invoke('window', { action: d.win });
   if (d && !settingsOpen()) e.target.closest('button').blur(); // so Space goes back to play/pause
 });
 stage.addEventListener('pointermove', e => stage.classList.toggle('pick', now.seekable && !!lineAt(e.clientX, e.clientY)));
@@ -184,10 +184,24 @@ addEventListener('keydown', e => {
   if (act && act() !== false) e.preventDefault();
 });
 
+/* Minimizing: the words fade, the cover's dots fly to the widget's corner, then the window goes. Coming back plays it the other way. */
+const flies = () => !look.calm && localStorage.widget !== 'off';
+let landed;
+function leave(on) { opts.leaving = on; document.body.classList.toggle('leaving', on); document.body.classList.toggle('landing', !on); clearTimeout(landed); if (!on) landed = setTimeout(() => document.body.classList.remove('landing'), 700); }
+async function minimize() {
+  if (!flies() || opts.leaving) return invoke('window', { action: 'minimize' });
+  const [x, y] = await invoke('widget_at') ?? [innerWidth - 456, innerHeight - 184], w = innerWidth / 2, h = innerHeight / 2; // the widget's cover is 120 px, on its left
+  opts.away = [(x + 60) / w - 1, 1 - (y + 60) / h, 120 / w, 120 / h]; leave(true);
+  setTimeout(() => invoke('window', { action: 'minimize' }), 500);
+  setTimeout(() => { if (!down) leave(false); }, 1500); // the window stayed after all
+}
+let down = false;
+globalThis.__TAURI__?.event.listen('away', e => { down = e.payload; if (down && flies()) { leave(true); opts.leave = 1; } if (!down) leave(false); });
+
 let drawn = 0;
 function frame(t) {
   requestAnimationFrame(frame);
-  if (t - drawn < 11) return; // fast screens get every second or third frame: evenly spaced, for half the work
+  if (t - drawn < (look.less ? 30 : 11)) return; // fast screens get every second or third frame: evenly spaced, for half the work
   drawn = t; draw(t); hover(t); controls(t);
   document.body.classList.toggle('titled', titleOnStage());
   if (lyrics.synced) { const i = activeLine(lyrics.lines, lyricTime()); if (i !== spoken) { spoken = i; put($('spoken'), lyrics.lines[i]?.text || ''); } }

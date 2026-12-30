@@ -1,5 +1,6 @@
 // Covers made of dots. They condense out of nothing when they scroll into view, and turn into the real picture when pointed at.
-const pics = new Map(), live = new Map(), moving = new Set(), calm = matchMedia('(prefers-reduced-motion: reduce)');
+import { look } from './core.js';
+const pics = new Map(), live = new Map(), moving = new Set();
 const picture = url => { if (url.getContext) return createImageBitmap(url); if (!pics.has(url)) { if (pics.size > 300) pics.clear(); pics.set(url, fetch(url).then(r => r.blob()).then(createImageBitmap)); } return pics.get(url); };
 const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 const seen = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting) { const s = live.get(e.target); if (s) { s.grow = 1; go(s); } seen.unobserve(e.target); } });
@@ -30,8 +31,8 @@ function tick(t) {
     if (performance.now() - began > 5) break; // the rest get their turn next frame
     if (!s.c.isConnected) { live.delete(s.c); moving.delete(s); continue; }
     const dt = Math.max(0, Math.min(.1, (t - s.at) / 1000)); s.at = t; moving.delete(s); moving.add(s); // to the back of the queue
-    s.in = calm.matches ? s.grow : Math.min(s.grow, s.in + dt * 1.5);
-    s.real += (s.goal - s.real) * (calm.matches ? 1 : 1 - Math.exp(-dt * 9)); if (Math.abs(s.goal - s.real) < .01) s.real = s.goal;
+    s.in = look.calm ? s.grow : Math.min(s.grow, s.in + dt * 1.5);
+    s.real += (s.goal - s.real) * (look.calm ? 1 : 1 - Math.exp(-dt * 9)); if (Math.abs(s.goal - s.real) < .01) s.real = s.goal;
     draw(s); if (s.in === s.grow && s.real === s.goal) moving.delete(s);
   }
   if (moving.size) requestAnimationFrame(tick);

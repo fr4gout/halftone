@@ -1,7 +1,12 @@
 // node ui/core.test.mjs
 import assert from 'node:assert/strict';
 import { playBody } from './spotify.js';
-import { parseLrc, activeLine, cleanTrack, bestMatch, artMatch, isInstrumental } from './core.js';
+import { parseLrc, activeLine, cleanTrack, bestMatch, artMatch, isInstrumental, pair } from './core.js';
+
+// A new cover uses every dot of the old one exactly once, bright ones for bright places.
+const dark = [0, 200, 90, 255], want = [250, 10, 180, 60];
+assert.deepEqual([...pair(dark, want)], [3, 0, 1, 2]);
+assert.equal(new Set(pair(Array(16384).fill(7), Array(16384).fill(9))).size, 16384);
 
 const l = parseLrc('[ar:x]\n[00:10.50]one\n[00:12.00]\n[00:20.00][01:00.00]twice\n');
 assert.deepEqual(l.map(x => [x.t, x.end, x.text]), [[10.5, 12, 'one'], [20, 60, 'twice'], [60, 66, 'twice']]);

@@ -4,6 +4,7 @@ mod account;
 mod audio;
 mod discord;
 mod media;
+mod startup;
 mod update;
 mod volume;
 
@@ -19,6 +20,8 @@ use windows::Win32::{
 
 /// Whether minimizing brings up the desktop widget.
 static WIDGET: AtomicBool = AtomicBool::new(true);
+/// Whether the main window is minimized, so its page hears of each change once.
+static DOWN: AtomicBool = AtomicBool::new(false);
 /// Counts the widget's comings and goings; odd while it is out. A late hide checks that nothing changed meanwhile.
 static TURN: AtomicU32 = AtomicU32::new(0);
 
@@ -69,6 +72,7 @@ fn window(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
         let Some(mini) = app.get_webview_window("mini") else {
             return Ok(());
         };
+        widget(mini.clone(), place != "off" && main.is_minimized()?); // Halftone may have started minimized
         // Leave one level before taking the other: Windows keeps a window on only one of them.
         if place == "top" {
             mini.set_always_on_bottom(false)?;
@@ -84,13 +88,27 @@ fn window(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
         "fullscreen" => main.set_fullscreen(!main.is_fullscreen()?),
         "focus-on" => main.set_fullscreen(true),
         "focus-off" => main.set_fullscreen(false),
-        "restore" => main.unminimize().and_then(|_| main.set_focus()),
+        "restore" => bring_back(&main),
         "close" => {
             update::quit(&app);
             Ok(())
         }
         _ => Ok(()),
     }
+}
+
+fn bring_back(main: &WebviewWindow) -> tauri::Result<()> {
+    main.show()?;
+    main.unminimize()?;
+    main.set_focus()
+}
+
+/// Where the widget waits, measured from the main window's top-left corner in page pixels.
+#[tauri::command]
+fn widget_at(app: tauri::AppHandle) -> Option<(f64, f64)> {
+    let (main, mini) = (app.get_webview_window("main")?, app.get_webview_window("mini")?);
+    let (from, to, scale) = (main.inner_position().ok()?, mini.outer_position().ok()?, main.scale_factor().ok()?);
+    Some((f64::from(to.x - from.x) / scale, f64::from(to.y - from.y) / scale))
 }
 
 /// Bottom-right corner of the primary screen, clear of the taskbar.
@@ -109,12 +127,20 @@ fn dock(mini: &WebviewWindow) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        // First of all: opening Halftone while it runs brings the running one forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = bring_back(&main);
+            }
+        }))
         .manage(media::Cover::default())
         .manage(discord::Discord::default())
         .manage(update::Ready::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             window,
+            widget_at,
+            startup::startup,
             media::cover,
             media::control,
             media::own,
@@ -130,6 +156,13 @@ fn main() {
             if let Some(mini) = app.get_webview_window("mini") {
                 dock(&mini)?;
             }
+            if let Some(main) = app.get_webview_window("main") {
+                if std::env::args().any(|a| a == startup::QUIET) {
+                    main.minimize()?;
+                } else {
+                    main.show()?;
+                }
+            }
             let (a, b) = (app.handle().clone(), app.handle().clone());
             std::thread::spawn(move || media::follow(a));
             std::thread::spawn(move || audio::listen(b));
@@ -142,8 +175,11 @@ fn main() {
             match event {
                 // Windows reports minimize and restore as resizes.
                 WindowEvent::Resized(_) => {
+                    let down = win.is_minimized().unwrap_or(false);
+                    if DOWN.swap(down, Ordering::Relaxed) != down {
+                        let _ = win.emit_to("main", "away", down);
+                    }
                     if let Some(mini) = win.app_handle().get_webview_window("mini") {
-                        let down = win.is_minimized().unwrap_or(false);
                         widget(mini, down && WIDGET.load(Ordering::Relaxed));
                     }
                 }

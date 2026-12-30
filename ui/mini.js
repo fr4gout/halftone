@@ -1,12 +1,12 @@
 // The desktop widget. One canvas behind the words: the cover in dots that come loose with the sound, and sound bars that are also the progress line.
-import { now, fft, lyrics, cover, accent, css, on, clock, control, invoke, activeLine, lyricTime, appName, start } from './core.js';
+import { now, fft, lyrics, cover, accent, css, on, clock, control, invoke, activeLine, lyricTime, appName, start, look } from './core.js';
 import { icon } from './icons.js';
 
 const $ = id => document.getElementById(id), art = $('art'), g = art.getContext('2d'), line = $('line');
-const N = 30, CELL = 4, LEFT = 146, STEP = 6, calm = matchMedia('(prefers-reduced-motion: reduce)');
+const N = 30, CELL = 4, LEFT = 146, STEP = 6;
 const small = Object.assign(document.createElement('canvas'), { width: N, height: N }).getContext('2d', { willReadFrequently: true });
 const loose = Float32Array.from({ length: N * N }, () => Math.random()), bars = new Float32Array(64);
-let px = null, old = null, born = 0, shown = null, tall = 0, bass = 0, last = performance.now(), tint = css(accent);
+let px = null, old = null, born = 0, shown = null, tall = 0, falling = false, bass = 0, last = performance.now(), tint = css(accent);
 
 const swap = (el, s) => { if (el.textContent === s) return; el.textContent = s; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); };
 on('now', () => {
@@ -15,29 +15,32 @@ on('now', () => {
   icon($('toggle'), now.playing ? 'pause' : 'play');
 });
 on('cover', () => {
-  small.imageSmoothingQuality = 'high'; small.drawImage(cover, 0, 0, N, N); old = px; px = small.getImageData(0, 0, N, N).data; born = performance.now();
+  small.imageSmoothingQuality = 'high'; small.drawImage(cover, 0, 0, N, N); old = px; px = small.getImageData(0, 0, N, N).data; born = performance.now(); falling = false;
   tint = css(accent); document.documentElement.style.setProperty('--accent', tint);
 });
 let gone = 1;
-const show = on => { gone = on ? 0 : performance.now(); document.querySelector('main').classList.toggle('out', !on); if (on) { old = null; born = performance.now(); } }; // gathers itself each time it appears
+const show = on => { gone = on ? 0 : performance.now(); document.querySelector('main').classList.toggle('out', !on); if (on) { old = null; falling = true; born = performance.now(); } }; // the dots of the big cover rain in and build the small one
 if (globalThis.__TAURI__) globalThis.__TAURI__.event.listen('widget', e => show(e.payload)); else { globalThis.show = show; show(true); }
 document.querySelector('.deck').onclick = e => { const a = e.target.closest('button')?.dataset.do; if (a) control(a); };
 for (const b of document.querySelectorAll('[data-do]')) if (b.id !== 'toggle') icon(b, b.dataset.do);
 icon($('open'), 'focus');
 $('open').onclick = () => invoke('window', { action: 'restore' });
 
-/** The cover, its right side flaking off. `out` runs 0 to 1 as an old cover blows away, or 1 to 0 as a new one gathers. */
-function picture(data, out, t, h) {
-  const top = (h - N * CELL) / 2;
+/** The cover, its right side flaking off. `out` runs 0 to 1 as an old cover blows away, or 1 to 0 as a new one gathers. `fall`: from above instead of from the right. */
+function picture(data, out, t, h, fall) {
+  const top = (h - N * CELL) / 2, round = look.dots && look.dots !== 'square', ring = look.dots === 'ring', ink = look.dots === 'ink';
+  g.strokeStyle = g.fillStyle = tint;
   for (let i = 0; i < N * N; i++) {
     const x = i % N, y = i / N | 0, r = data[i * 4], gr = data[i * 4 + 1], b = data[i * 4 + 2], l = (r * .3 + gr * .59 + b * .11) / 255, k = loose[i];
     if (l < .09) continue;
     const beat = fft[Math.min(47, Math.hypot(x - N / 2, y - N / 2) * 2.2 | 0)], edge = Math.max(0, (x - N * .55) / (N * .45));
-    const drift = calm.matches ? 0 : edge * edge * k, wind = drift * ((t * (.12 + k * .2) + k * 7) % 1), go = Math.max(0, Math.min(1, out * 1.7 - (1 - k) * .7));
-    const s = CELL * (.34 + .62 * Math.sqrt(l)) * (.84 + beat * .3) * (1 - go) * (1 - wind * .7);
+    const drift = look.calm ? 0 : edge * edge * k, wind = drift * ((t * (.12 + k * .2) + k * 7) % 1), go = Math.max(0, Math.min(1, out * 1.7 - (1 - k) * .7));
+    const s = CELL * (ink ? 1.15 * Math.sqrt(l) : .34 + .62 * Math.sqrt(l)) * (.84 + beat * .3) * (1 - go) * (1 - wind * .7);
     if (s < .2) continue;
-    g.globalAlpha = (1 - go) * (1 - wind) * (1 - edge * .35); g.fillStyle = `rgb(${r} ${gr} ${b})`;
-    g.fillRect(x * CELL + (CELL - s) / 2 + wind * (46 + bass * 60) + go * go * (60 + k * 120), top + y * CELL + (CELL - s) / 2 + Math.sin(t * 1.3 + k * 20) * wind * 9 + go * (k - .5) * 50, s, s);
+    g.globalAlpha = (1 - go) * (1 - wind) * (1 - edge * .35); if (!ink) g[ring ? 'strokeStyle' : 'fillStyle'] = `rgb(${r} ${gr} ${b})`;
+    const left = x * CELL + (CELL - s) / 2 + wind * (46 + bass * 60) + (fall ? go * (k - .5) * 70 : go * go * (60 + k * 120)), up = top + y * CELL + (CELL - s) / 2 + Math.sin(t * 1.3 + k * 20) * wind * 9 + (fall ? -go * (50 + k * 90) : go * (k - .5) * 50);
+    if (!round) { g.fillRect(left, up, s, s); continue; }
+    g.beginPath(); g.arc(left + s / 2, up + s / 2, ring ? s * .4 : s / 2, 0, 6.2832); ring ? g.stroke() : g.fill();
   }
   g.globalAlpha = 1;
 }
@@ -50,9 +53,9 @@ function frame(t) {
   if (art.width !== Math.round(w * d) || art.height !== Math.round(h * d)) { art.width = Math.round(w * d); art.height = Math.round(h * d); }
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
   bass += ((fft[1] + fft[2] + fft[3]) / 3 - bass) * (1 - Math.exp(-dt * 12));
-  const age = calm.matches ? 9 : (t - born) / 1000;
+  const age = look.calm ? 9 : (t - born) / 1000;
   if (old && age < .8) picture(old, age / .8, time, h);
-  if (px) picture(px, 1 - Math.min(1, Math.max(0, age - (old ? .25 : 0)) / .9), time, h);
+  if (px) picture(px, 1 - Math.min(1, Math.max(0, age - (old ? .25 : 0)) / .9), time, h, falling);
 
   const lt = lyricTime(), l = lyrics.synced && lyrics.lines[activeLine(lyrics.lines, lt)], text = l && lt < l.end + 1 ? l.text : '';
   if (text !== shown) { shown = line.textContent = text; line.classList.remove('in'); void line.offsetWidth; line.classList.add('in'); }

@@ -33,7 +33,7 @@
   main:hover .deck, .deck:focus-within { visibility: visible; } main:hover .deck button, .deck:focus-within button { opacity: 1; transform: none; }
   main:hover #line, main:has(.deck:focus-within) #line { opacity: 0; transform: translateY(-8px); }
   :focus-visible { outline: 1px solid #fff; }
-  @media (prefers-reduced-motion: reduce) { *, ::after { animation: none !important; transition: none !important; } }
+  .calm *, .calm ::after { animation: none !important; transition: none !important; }
 </style>
 <body>
 <main class="out" data-tauri-drag-region>

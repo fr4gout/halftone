@@ -6,3 +6,6 @@
 # built files, except the one the installer needs
 /app/*
 !/app/WebView2Loader.dll
+# signing keys never belong here
+*.key
+*.key.pub
