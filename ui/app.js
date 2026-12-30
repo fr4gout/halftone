@@ -188,7 +188,7 @@ addEventListener('keydown', e => {
 });
 
 /* Minimizing: the words fade, the cover's dots fly to the widget's corner, then the window goes. Coming back plays it the other way. */
-const flies = () => !look.calm && localStorage.widget !== 'off';
+const flies = () => !look.calm && localStorage.widget !== 'off' && localStorage.wall !== '1';
 let landed;
 function leave(on) { opts.leaving = on; document.body.classList.toggle('leaving', on); document.body.classList.toggle('landing', !on); clearTimeout(landed); if (!on) landed = setTimeout(() => document.body.classList.remove('landing'), 700); }
 async function minimize() {

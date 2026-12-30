@@ -22,6 +22,15 @@ const widget = () => invoke('window', { action: 'widget-' + (localStorage.widget
 radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); widget();
 const boot = async set => { try { $('boot').checked = !!await invoke('startup', { set }); } catch { $('boot').checked = false; $('boot').disabled = true; } }; // Windows keeps this one
 boot(null); $('boot').onchange = e => boot(e.target.checked);
+const paintWall = () => { $('wall-more').hidden = !$('wall-on').checked; $('wall-sides').hidden = localStorage.wallLook === 'cover'; };
+const desk = on => attempt('wall-say', on ? 'Starting…' : 'Stopping…', async () => {
+  try { await invoke('wallpaper', { on }); say('wall-say', on ? 'On. It rests while a full-screen app or game is open.' : 'Off. Your own wallpaper is back.'); } catch (e) { $('wall-on').checked = false; delete localStorage.wall; paintWall(); throw e; }
+});
+radio('wall-look', localStorage.wallLook || 'paper', v => { localStorage.wallLook = v; paintWall(); });
+radio('wall-side', localStorage.wallSide || 'right', v => { localStorage.wallSide = v; });
+$('wall-words').checked = localStorage.wallWords !== '0'; $('wall-words').onchange = e => { localStorage.wallWords = e.target.checked ? '1' : '0'; };
+$('wall-on').checked = localStorage.wall === '1'; if (localStorage.wall === '1') warm.then(() => desk(true));
+$('wall-on').onchange = e => { e.target.checked ? localStorage.wall = '1' : delete localStorage.wall; paintWall(); desk(e.target.checked); }; paintWall();
 $('suggest-on').checked = localStorage.suggest !== '0';
 $('suggest-on').onchange = e => { localStorage.suggest = e.target.checked ? '1' : '0'; resuggest(); };
 

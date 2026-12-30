@@ -77,7 +77,7 @@ function draw(c, p, head) {
 /* ---------- the page ---------- */
 
 let shown = null, all = [], range = 30; // shown: a print picked from the collection, or null for the song that plays
-const hours = s => s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+export const hours = s => s < 60 ? `${Math.round(s)} s` : s < 3570 ? `${Math.round(s / 60)} min` : `${Math.floor(Math.round(s / 60) / 60)} h ${Math.round(s / 60) % 60} min`;
 export const current = () => shown || song;
 function drawTop() {
   const p = current(); if (!p) return;
@@ -117,6 +117,11 @@ function stats() {
   const t = tally(listens, new Map(all.map(p => [p.id, p])), range ? Date.now() - range * DAY : 0); $('stats').hidden = !listens.length;
   $('stat-time').textContent = hours(t.total); $('stat-songs').textContent = t.songs.length; $('stat-artists').textContent = t.artists.length;
   table('top-songs', t.songs.map(s => [s.title, s.artist, `${s.times}×  ${hours(s.heard)}`])); table('top-artists', t.artists.map(a => [a.name, '', hours(a.heard)])); days(t.days);
+}
+/** The months with music in them, newest first, each with its totals. */
+export async function months() {
+  settle(); save(); const [songs, list] = await Promise.all([ask('prints', 'getAll'), ask('listens', 'getAll')]), by = new Map(songs.map(p => [p.id, p])), start = at => { const d = new Date(at); return +new Date(d.getFullYear(), d.getMonth(), 1); };
+  return [...new Set(list.map(l => start(l.at)))].sort((a, b) => b - a).map(at => ({ at, end: start(at + 32 * DAY), ...tally(list, by, at, Date.now(), start(at + 32 * DAY)) })).filter(m => m.songs.length);
 }
 /** Called when the page opens. */
 export async function openPrints() {

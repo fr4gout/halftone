@@ -24,6 +24,17 @@ export function pair(a, b) {
   return out;
 }
 
+/** How far a sound stands out right now, 0..1. The spectrum comes in decibels, where a drum hardly rises above the bass
+ *  around it, so this goes back to plain strength and measures against the song's own quiet and loud of the last seconds. */
+export function meter() {
+  let top = 0, base = 0; const near = (a, b, speed, dt) => a + (b - a) * (1 - Math.exp(-dt * speed));
+  return (bands, from, to, dt) => {
+    let v = 0; for (let i = from; i < to; i++) if (bands[i] > 0) v += 10 ** ((bands[i] - 1) * 3.1) / (to - from);
+    base = near(base, v, v < base ? 9 : .6, dt); top = v > top ? v : near(top, base, .22, dt);
+    return Math.min(1, Math.max(0, (v - base) / Math.max(.002, top * .3, (top - base) * .85)));
+  };
+}
+
 /* ---------- lyrics: pure functions, covered by core.test.mjs ---------- */
 
 export function parseLrc(src) {
@@ -77,34 +88,36 @@ const search = q => fetch('https://lrclib.net/api/search?' + new URLSearchParams
   return r.json();
 });
 
+/** The words of any song: { state: 'ready' | 'none' | 'instrumental', lines, synced }. Throws when the database can't be reached. */
+export async function findLyrics(name, by, dur) {
+  const { title, artist } = cleanTrack(name, by), answer = (state, lines = [], synced = false) => ({ state, lines, synced });
+  let hit = demo?.lyrics(name), hits = [];
+  if (!hit) {
+    hits = artist ? await search({ track_name: title, artist_name: artist }) : [];
+    hit = bestMatch(hits, title, dur);
+    if (!hit?.syncedLyrics) {
+      hits = [...hits, ...await search({ q: `${artist} ${title}`.trim() })];
+      hit = bestMatch(hits, title, dur);
+    }
+  }
+  if (!hit) return answer(isInstrumental(hits, title, dur) ? 'instrumental' : 'none');
+  // Synced words for a different-length recording would drift, so fall back to the plain text.
+  if (hit.syncedLyrics && (!dur || Math.abs(hit.duration - dur) < 20)) return answer('ready', parseLrc(hit.syncedLyrics), true);
+  const rows = (hit.plainLyrics || hit.syncedLyrics.replace(/\[[^\]]*\]/g, '')).split('\n').map(s => s.trim()).filter(Boolean);
+  return answer('ready', rows.map(text => ({ t: 0, end: 0, text })));
+}
 async function loadLyrics(mine) {
-  const set = (state, lines = [], synced = false) => { Object.assign(lyrics, { state, lines, synced }); emit('lyrics'); };
-  set('loading');
+  const set = found => { Object.assign(lyrics, found); emit('lyrics'); };
+  set({ state: 'loading', lines: [], synced: false });
   // Players update the title before the duration, and people skip quickly: let it settle.
   await new Promise(r => setTimeout(r, 700));
   if (mine !== key) return;
   try {
-    const { title, artist } = cleanTrack(now.title, now.artist);
-    let hit = demo?.lyrics();
-    let hits = [];
-    if (!hit) {
-      hits = artist ? await search({ track_name: title, artist_name: artist }) : [];
-      hit = bestMatch(hits, title, now.dur);
-      if (!hit?.syncedLyrics) {
-        hits = [...hits, ...await search({ q: `${artist} ${title}`.trim() })];
-        hit = bestMatch(hits, title, now.dur);
-      }
-    }
-    if (mine !== key) return;
-    if (!hit) return set(isInstrumental(hits, title, now.dur) ? 'instrumental' : 'none');
-    // Synced words for a different-length recording would drift, so fall back to the plain text.
-    const timed = hit.syncedLyrics && (!now.dur || Math.abs(hit.duration - now.dur) < 20);
-    if (timed) return set('ready', parseLrc(hit.syncedLyrics), true);
-    const rows = (hit.plainLyrics || hit.syncedLyrics.replace(/\[[^\]]*\]/g, '')).split('\n').map(s => s.trim()).filter(Boolean);
-    set('ready', rows.map(text => ({ t: 0, end: 0, text })));
+    const found = await findLyrics(now.title, now.artist, now.dur);
+    if (mine === key) set(found);
   } catch {
     if (mine !== key) return;
-    set('offline');
+    set({ state: 'offline', lines: [], synced: false });
     setTimeout(() => mine === key && loadLyrics(mine), 10000);
   }
 }
@@ -251,8 +264,8 @@ export function appName(id) {
 }
 
 /* Lyric timing nudge, remembered per song: videos often have an intro the recording lacks. */
-const slot = () => 'sync:' + key;
-export const nudge = () => +(localStorage.getItem(slot()) || 0);
+const slot = (id = key) => 'sync:' + id;
+export const nudge = id => +(localStorage.getItem(slot(id)) || 0);
 export function setNudge(v) { v = Math.round(v * 10) / 10; v ? localStorage.setItem(slot(), v) : localStorage.removeItem(slot()); emit('now'); }
 /** The demo's songs are invented, so it names a real artist to suggest from. */
 export const seed = () => demo?.seed;

@@ -1,14 +1,14 @@
 // Share cards: a print or a few lines of a song as a picture or a silent video, the size Instagram wants. Saved on this PC, posted by nobody.
-import { lyrics, now, invoke, nudge } from './core.js';
-import { print } from './print.js';
+import { lyrics, now, invoke, nudge, findLyrics } from './core.js';
+import { print, disc } from './print.js';
 import { mp4 } from './mp4.js';
 import { choose, plan } from './cards.js';
-import { current, soundOf, inkOf, styleNow, drawn } from './prints.js';
+import { current, soundOf, inkOf, styleNow, hours, months, BANDS } from './prints.js';
 
 const $ = id => document.getElementById(id), box = $('share'), view = $('card'), clamp = v => Math.min(1, Math.max(0, v));
 const W = 1080, TALL = { story: 1920, post: 1350 }, FPS = 30, EDGE = 84, FONT = '"Cascadia Mono", "Cascadia Code", Consolas, "Nirmala UI", monospace', INK = [236, 233, 226];
-const set = { kind: 'print', shape: 'story' };
-let song, lines = [], synced = false, picked = null, shift = 0, busy = false, run = 0;
+const set = { kind: 'print', shape: 'story', recap: 'picture' };
+let song, lines = [], synced = false, picked = null, shift = 0, busy = false, run = 0, month = null; // month: the one a recap card is about, or null for a card about a song
 
 /* ---------- drawing: everything in card pixels, 1080 wide ---------- */
 
@@ -70,8 +70,32 @@ function words(g, cue, t, H) {
 
 /** Instagram lays its own buttons over the top and bottom of a story, so nothing that matters goes there. */
 const foot = H => H === TALL.story ? 1570 : 1262;
+const nameOf = m => new Date(m.at).toLocaleDateString('en', { month: 'long', year: 'numeric' });
+/** A song's sound without the parts never heard, so its ring has no holes. */
+function whole(p) { const slots = [...p.full.keys()].filter(i => p.full[i]); return { slots: Math.max(1, slots.length), bands: BANDS, at: (i, b) => p.data[(slots[i] ?? 0) * BANDS + b] / 255 }; }
+/** A month as one record: a ring for each song, wider the more it was heard. In a video it draws itself while it turns. */
+function recap(c, t, film) {
+  const tall = set.shape === 'story', H = TALL[set.shape], k = c.width / W, g = c.getContext('2d'), end = foot(H), S = tall ? 1240 : 1080, x = W * .6 - S / 2, y = (tall ? 590 : 390) - S / 2, wide = W - EDGE * 2;
+  const ease = v => 1 - (1 - clamp(v)) ** 3, grow = film ? ease(t / 4.5) : 1, come = i => film ? ease((t - 2.6 - i * .22) / .7) : 1;
+  g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#050608'; g.fillRect(0, 0, W, H);
+  month.parts ??= month.songs.slice(0, 10).map(s => ({ share: s.heard, sound: whole(s), ink: inkOf(s) }));
+  g.save(); g.translate(x, y); disc(g, S, month.parts, film ? t * .22 : 0, grow); g.restore();
+  const rows = month.songs.slice(0, 5), list = end - 92 - rows.length * 62, shade = g.createLinearGradient(0, list - 430, 0, list - 130); shade.addColorStop(0, 'rgb(5 6 8 / 0)'); shade.addColorStop(1, 'rgb(5 6 8 / .94)'); g.fillStyle = shade; g.fillRect(0, list - 430, W, H - list + 430);
+  g.fillStyle = rgb(inkOf(song).ramp(.75)); g.font = `600 40px ${FONT}`; g.fillText(nameOf(month), EDGE, list - 176);
+  g.fillStyle = rgb(INK); g.font = `600 104px ${FONT}`; g.fillText(hours(month.total * grow), EDGE - 5, list - 66);
+  rows.forEach((s, i) => {
+    const a = come(i), at = list + 40 + i * 62, much = hours(s.heard); g.save(); g.globalAlpha = a; g.translate(0, (1 - a) * 26);
+    g.font = `600 34px ${FONT}`; g.fillStyle = rgb(month.parts[i].ink.ramp(.75)); g.fillText(i + 1, EDGE, at);
+    g.font = `400 28px ${FONT}`; const room = wide - 48 - g.measureText(much).width - 30; g.textAlign = 'right'; g.fillStyle = rgb(INK, .6); g.fillText(much, W - EDGE, at); g.textAlign = 'left';
+    g.font = `600 34px ${FONT}`; g.fillStyle = rgb(INK); const title = short(g, s.title, room), after = g.measureText(title).width + 20; g.fillText(title, EDGE + 48, at);
+    if (room - after > 90) { g.font = `400 28px ${FONT}`; g.fillStyle = rgb(INK, .6); g.fillText(short(g, s.artist, room - after), EDGE + 48 + after, at); }
+    g.restore();
+  });
+  g.save(); g.globalAlpha = come(rows.length); const n = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`; g.fillStyle = rgb(INK, .6); g.font = `400 28px ${FONT}`; g.fillText(short(g, `${n(month.songs.length, 'song')}, ${n(month.artists.length, 'artist')}`, wide - 270), EDGE, end); g.restore(); mark(g, W - EDGE, end);
+}
 /** Draws the card on a canvas of any width. t: seconds into the video, for the moving kind. */
 function card(c, t, film) {
+  if (month) return recap(c, t, film);
   const H = TALL[set.shape], k = c.width / W, g = c.getContext('2d'), end = foot(H), ink = inkOf(song), sung = set.kind !== 'print'; g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
   g.fillStyle = '#050608'; g.fillRect(0, 0, W, H);
   if (!sung) { const S = H === TALL.story ? 940 : 900; picture(g, (W - S) / 2, H === TALL.story ? 330 : 70, S, k, 1); } else {
@@ -92,26 +116,46 @@ function card(c, t, film) {
 
 /* ---------- the window ---------- */
 
-const say = text => { $('share-say').textContent = text; }, filmNow = () => set.kind === 'moving' && picked ? plan(lines, picked, synced, shift) : null;
+const say = text => { $('share-say').textContent = text; }, filmNow = () => month ? set.recap === 'moving' ? { dur: 9 } : null : set.kind === 'moving' && picked ? plan(lines, picked, synced, shift) : null;
 const clockText = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 function refresh() {
   const film = filmNow(), mine = ++run; view.width = W / 2; view.height = TALL[set.shape] / 2; view.classList.toggle('post', set.shape === 'post');
-  $('share-lines').hidden = set.kind === 'print'; $('share-copy').hidden = !!film; $('share-save').textContent = film ? 'Save video' : 'Save picture'; $('share-folder').hidden = true;
+  $('share-lines').hidden = !!month || set.kind === 'print'; $('recap-set').hidden = !month; $('song-set').hidden = !!month; $('share-name').textContent = month ? 'Monthly recap' : 'Share'; $('share-copy').hidden = !!film; $('share-save').textContent = film ? 'Save video' : 'Save picture'; $('share-folder').hidden = true;
   [...$('share-rows').children].forEach((b, i) => b.setAttribute('aria-pressed', String(!!picked && i >= picked[0] && i <= picked[1])));
-  say(film ? `${Math.round(film.dur)} seconds, silent. Add the song with Instagram’s Music sticker${film.start == null ? '' : ` and start it at ${clockText(film.start)}`}.` : set.kind === 'print' ? '' : 'Pick up to four lines that follow each other.');
+  say(month ? `${Date.now() < month.end ? 'The month so far. ' : ''}${film ? `${film.dur} seconds, silent. Add a song with Instagram’s Music sticker.` : ''}` : film ? `${Math.round(film.dur)} seconds, silent. Add the song with Instagram’s Music sticker${film.start == null ? '' : ` and start it at ${clockText(film.start)}`}.` : set.kind === 'print' ? '' : 'Pick up to four lines that follow each other.');
   if (!film) return card(view);
   let from; const step = at => { if (mine !== run || !box.open) return; from ??= at; if (!busy) card(view, (at - from) / 1000 % film.dur, film); requestAnimationFrame(step); }; requestAnimationFrame(step);
 }
-function openShare() {
-  song = current(); if (!song) return;
-  const has = song.id === `${now.title}\n${now.artist}` && lyrics.state === 'ready'; synced = lyrics.synced; shift = nudge(); lines = has ? lyrics.lines.filter(l => l.text) : [];
-  picked = null; for (let i = 0; i < Math.min(2, lines.length); i++) picked = choose(lines, picked, i, synced);
-  if (!picked) set.kind = 'print'; $('share-none').hidden = !!picked;
+/** Fills in the words of the song on the card, or says why there are none. */
+function lay(found, why) {
+  synced = found.synced; shift = nudge(song.id); lines = found.lines.filter(l => l.text); picked = null; for (let i = 0; i < Math.min(2, lines.length); i++) picked = choose(lines, picked, i, synced);
+  if (!picked) set.kind = 'print'; $('share-none').hidden = !!picked; $('share-none').textContent = why;
   for (const r of document.getElementsByName('kind')) { r.checked = r.value === set.kind; r.disabled = !picked && r.value !== 'print'; }
   $('share-rows').replaceChildren(...lines.map((l, i) => Object.assign(document.createElement('button'), { textContent: l.text, onclick() { picked = choose(lines, picked, i, synced); refresh(); } })));
-  box.showModal(); refresh();
+  refresh();
 }
-for (const name of ['kind', 'shape']) for (const r of document.getElementsByName(name)) { r.checked = r.value === set[name]; r.onchange = () => { set[name] = r.value; refresh(); }; }
+const NO_WORDS = { none: 'No lyrics were found for this song.', instrumental: 'This song has no words.' }, NOTHING = { lines: [], synced: false };
+async function openShare() {
+  song = current(); if (!song) return; month = null; const mine = song;
+  const playing = mine.id === `${now.title}\n${now.artist}`; box.showModal();
+  if (playing && lyrics.state === 'ready') return lay(lyrics, '');
+  lay(NOTHING, 'Looking for the lyrics…'); let found = NOTHING, why;
+  try { found = await findLyrics(mine.title, mine.artist, mine.dur || (playing ? now.dur : 0)); why = NO_WORDS[found.state]; } catch { why = 'The lyrics service can’t be reached. Open Share again to retry.'; }
+  if (box.open && song === mine && !month && !busy) lay(found, why);
+}
+async function openRecap(at) {
+  const all = (await months().catch(() => [])).slice(0, 6); if (!all.length) return;
+  const show = m => { month = m; song = m.songs[0]; refresh(); }, first = all.find(m => m.at === at) || all[0];
+  $('recap-months').replaceChildren(...all.map(m => { const l = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'recap-month', checked: m === first, onchange: () => show(m) }); l.append(r, new Date(m.at).toLocaleDateString('en', { month: 'short' }).toLowerCase()); return l; }));
+  box.showModal(); show(first);
+}
+$('recap-go').onclick = () => openRecap();
+/* In the first week of a month, Home offers the one that just ended. */
+if (new Date().getDate() < 8) months().then(all => {
+  const m = all.find(m => m.end <= Date.now() && m.end > Date.now() - 8 * 864e5); if (!m || m.total < 600 || localStorage.recapSeen === String(m.at)) return;
+  const p = $('recap-ready'), b = p.firstElementChild; b.textContent = `Your ${new Date(m.at).toLocaleDateString('en', { month: 'long' })} recap is ready`; p.hidden = false; b.onclick = () => { localStorage.recapSeen = m.at; p.hidden = true; openRecap(m.at); };
+}).catch(() => {});
+for (const name of ['kind', 'shape', 'recap']) for (const r of document.getElementsByName(name)) { r.checked = r.value === set[name]; r.onchange = () => { set[name] = r.value; refresh(); }; }
 
 /* ---------- saving ---------- */
 
@@ -137,8 +181,8 @@ async function record(film) {
   return new Blob([mp4({ width: W, height: base.height, fps: FPS, avcc: own, frames })], { type: 'video/mp4' });
 }
 async function keep(blob, end) {
-  const title = song.title.normalize('NFKD').replace(/[^a-z0-9 -]/gi, '').replace(/\s+/g, ' ').replace(/^[ -]+/, '').slice(0, 50).trim() || 'Song', at = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '.');
-  const name = `${title} ${set.kind} ${at}.${end}`;
+  const title = (month ? nameOf(month) : song.title).normalize('NFKD').replace(/[^a-z0-9 -]/gi, '').replace(/\s+/g, ' ').replace(/^[ -]+/, '').slice(0, 50).trim() || 'Song', at = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '.');
+  const name = `${title} ${month ? 'recap' : set.kind} ${at}.${end}`;
   if (globalThis.__TAURI__) return invoke('save_card', new Uint8Array(await blob.arrayBuffer()), { headers: { name } });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }

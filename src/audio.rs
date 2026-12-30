@@ -73,9 +73,9 @@ pub fn listen(app: AppHandle) {
         if let Some((_stream, rate)) = opened {
             let mut quiet = 0u32;
             for frame in 1u32.. {
-                thread::sleep(Duration::from_millis(33));
+                thread::sleep(Duration::from_millis(20));
                 // Headphones plugged in: reopen on the new device.
-                if frame % 60 == 0 && default_name() != name {
+                if frame % 100 == 0 && default_name() != name {
                     break;
                 }
                 let samples = {
@@ -91,7 +91,7 @@ pub fn listen(app: AppHandle) {
                         fft.process(&mut buf);
                         bands(&buf, rate, crate::volume::makeup())
                     }
-                    None if quiet == 4 => vec![0.0; BANDS],
+                    None if quiet == 7 => vec![0.0; BANDS],
                     None => continue,
                 };
                 let _ = app.emit("fft", out);

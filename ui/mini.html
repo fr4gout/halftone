@@ -33,6 +33,11 @@
   main:hover .deck, .deck:focus-within { visibility: visible; } main:hover .deck button, .deck:focus-within button { opacity: 1; transform: none; }
   main:hover #line, main:has(.deck:focus-within) #line { opacity: 0; transform: translateY(-8px); }
   :focus-visible { outline: 1px solid #fff; }
+  .wall main { background: none; border-radius: 0; cursor: default; } .wall main::after { display: none; }
+  .wall h1 { font-size: 21px; } .wall #artist { font-size: 14px; color: #c3cac8; } .wall #line { display: none; } .wall .text { top: 4px; text-shadow: 0 0 12px #050607, 0 0 4px #050607, 0 1px 2px #050607; }
+  .wall .deck { visibility: visible; top: 60px; right: 0; gap: 6px; } .wall .deck button { opacity: 1; transform: none; color: #ece9e2; filter: drop-shadow(0 0 5px #050607); } .wall #open { margin-left: 8px; } .wall #toggle { color: #050607; }
+  .bare .text { left: 0; } .bare .deck { left: -12px; }
+  .wall { transition: opacity 1.2s; } .wall.faint { opacity: .3; } .wall.faint:hover { opacity: 1; transition-duration: .25s; } .wall.none { opacity: 0; pointer-events: none; }
   .calm *, .calm ::after { animation: none !important; transition: none !important; }
 </style>
 <body>

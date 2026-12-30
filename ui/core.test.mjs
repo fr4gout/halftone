@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { playBody } from './spotify.js';
 import { even, tally, DAY } from './print.js';
-import { parseLrc, activeLine, cleanTrack, bestMatch, artMatch, isInstrumental, pair } from './core.js';
+import { parseLrc, activeLine, cleanTrack, bestMatch, artMatch, isInstrumental, pair, meter } from './core.js';
 
 // A new cover uses every dot of the old one exactly once, bright ones for bright places.
 const dark = [0, 200, 90, 255], want = [250, 10, 180, 60];
@@ -19,6 +19,7 @@ const hush = even({ slots: 40, bands: 24, at: i => i < 5 ? 0 : .1 + i / 400 });
 assert.ok(hush.at(39, 0) > .8 && hush.at(6, 0) < .4 && hush.at(0, 0) === 0);
 
 // Stats: one long listen of a short song is several plays, and old listens stay out of a short range.
+assert.equal(tally([{ at: 10, id: 'a', heard: 5 }, { at: 20, id: 'a', heard: 7 }], new Map([['a', { dur: 5 }]]), 10, 30, 20).total, 5); // a month ends where the next begins
 const noon = 20000 * DAY + DAY / 2, sums = tally([{ at: noon, id: 'a', heard: 400 }, { at: noon - DAY, id: 'b', heard: 90 }, { at: noon - 40 * DAY, id: 'b', heard: 999 }], new Map([['a', { title: 'A', artist: 'X', dur: 200 }], ['b', { title: 'B', artist: 'X', dur: 100 }]]), noon - 30 * DAY, noon);
 assert.deepEqual([sums.total, sums.songs.map(s => [s.title, s.times]), sums.artists, sums.days.slice(-2)], [490, [['A', 2], ['B', 1]], [{ name: 'X', heard: 490 }], [90, 400]]);
 
@@ -94,4 +95,11 @@ const film = plan(sung, [0, 1], true); assert.equal(film.start, 9); assert.deepE
 assert.equal(plan(sung, [4, 4], true).cues[0].out, 9); assert.equal(plan(sung, [0, 3], false).start, null); assert.ok(plan([{ t: 0, end: 90, text: 'a' }], [0, 0], true).dur <= 30);
 const { mp4 } = await import('./mp4.js'), file = mp4({ width: 2, height: 2, fps: 30, avcc: [1], frames: [{ data: new Uint8Array([7, 8]), key: true }, { data: new Uint8Array([9]), key: false }] }), raw = Buffer.from(file), first = raw.readUInt32BE(raw.indexOf('stco') + 12);
 assert.deepEqual([...file.slice(first)], [7, 8, 9]); // the header points at the first frame, and nothing comes after the last
+
+// Drums over a steady bass line, loud and quiet: every hit shows within two pictures, and the bass between them does not.
+for (const loud of [0, -.3]) {
+  const drums = meter(), seen = []; for (let i = 0; i < 600; i++) { const at = i % 30, db = -14 + (at < 4 ? 8 : at < 8 ? 3 : 0); seen.push(drums(new Array(48).fill(1 + db / 62 + loud), 0, 10, 1 / 60)); }
+  for (let i = 300; i < 600; i += 30) { assert.ok(seen[i + 1] > .8, `hit ${seen[i + 1]}`); assert.ok(seen[i + 20] < .2, `between ${seen[i + 20]}`); }
+}
+assert.equal(meter()(new Array(48).fill(0), 0, 10, 1 / 60), 0);
 console.log('ok');

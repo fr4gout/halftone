@@ -2,6 +2,7 @@
 
 mod account;
 mod audio;
+mod desk;
 mod discord;
 mod media;
 mod share;
@@ -63,6 +64,15 @@ fn plain(mini: &WebviewWindow) {
     }
 }
 
+/// The widget is out while Halftone is minimized, unless it is turned off or the wallpaper has its place.
+fn settle_widget(app: &tauri::AppHandle) {
+    let (Some(main), Some(mini)) = (app.get_webview_window("main"), app.get_webview_window("mini")) else {
+        return;
+    };
+    let down = main.is_minimized().unwrap_or(false);
+    widget(mini, down && WIDGET.load(Ordering::Relaxed) && !desk::on());
+}
+
 #[tauri::command]
 fn window(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
     let Some(main) = app.get_webview_window("main") else {
@@ -73,7 +83,7 @@ fn window(app: tauri::AppHandle, action: &str) -> tauri::Result<()> {
         let Some(mini) = app.get_webview_window("mini") else {
             return Ok(());
         };
-        widget(mini.clone(), place != "off" && main.is_minimized()?); // Halftone may have started minimized
+        settle_widget(&app); // Halftone may have started minimized
         // Leave one level before taking the other: Windows keeps a window on only one of them.
         if place == "top" {
             mini.set_always_on_bottom(false)?;
@@ -141,6 +151,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window,
             widget_at,
+            desk::wallpaper,
+            desk::wall_keys,
+            desk::paper,
             share::save_card,
             share::show_cards,
             startup::startup,
@@ -182,9 +195,7 @@ fn main() {
                     if DOWN.swap(down, Ordering::Relaxed) != down {
                         let _ = win.emit_to("main", "away", down);
                     }
-                    if let Some(mini) = win.app_handle().get_webview_window("mini") {
-                        widget(mini, down && WIDGET.load(Ordering::Relaxed));
-                    }
+                    settle_widget(win.app_handle());
                 }
                 // The hidden widget would otherwise keep the process alive.
                 WindowEvent::CloseRequested { .. } => update::quit(win.app_handle()),

@@ -88,16 +88,34 @@ export const STYLES = {
 };
 
 export const DAY = 864e5;
-/** Adds listens up: { at, id, heard } against the songs they belong to, from `since` on, plus the last 14 days. */
-export function tally(listens, songs, since, today = Date.now()) {
+/** Adds listens up: { at, id, heard } against the songs they belong to, from `since` up to `until`, plus the last 14 days. */
+export function tally(listens, songs, since, today = Date.now(), until = Infinity) {
   const by = new Map(), who = new Map(), days = Array(14).fill(0); let total = 0;
   for (const l of listens) {
     const back = Math.floor(today / DAY) - Math.floor(l.at / DAY); if (back >= 0 && back < 14) days[13 - back] += l.heard;
-    const s = songs.get(l.id); if (l.at < since || !s) continue;
+    const s = songs.get(l.id); if (l.at < since || l.at >= until || !s) continue;
     total += l.heard; const e = by.get(l.id) || { ...s, heard: 0, times: 0 }; e.heard += l.heard; e.times += Math.max(1, Math.round(l.heard / (s.dur || l.heard))); by.set(l.id, e); // on repeat, one listen holds several plays
     const a = s.artist || 'Unknown'; who.set(a, (who.get(a) || 0) + l.heard);
   }
   return { total, songs: [...by.values()].sort((a, b) => b.heard - a.heard), artists: [...who].map(([name, heard]) => ({ name, heard })).sort((a, b) => b.heard - a.heard), days };
+}
+
+/** Many songs as one record, S px square. parts: { share, sound, ink }, from the middle out. The bigger its share, the more grooves a song gets. */
+export function disc(g, S, parts, turn = 0, till = 1) {
+  const all = parts.reduce((a, p) => a + p.share, 0), rings = parts.map(p => ({ n: Math.max(1, Math.round(p.share / all * 26)), ink: p.ink, s: even(p.sound) }));
+  const r0 = S * .06, r1 = S * .46, lines = rings.reduce((a, q) => a + q.n + 1, -1), pitch = (r1 - r0) / lines; let line = 0; // one empty groove between two songs
+  g.save(); g.translate(S / 2, S / 2); g.rotate(turn);
+  for (const { n, ink, s } of rings) {
+    for (let i = 0; i < n; i++, line++) {
+      const r = r0 + line * pitch, dots = Math.round(TAU * r / (pitch * .9)), part = clamp(till * lines - line);
+      for (let k = 0; k < dots * part; k++) {
+        const a = k / dots * TAU - 1.57, v = loud(s, (i + k / dots) / n), x = Math.cos(a) * r, y = Math.sin(a) * r, c = ink.at(x / r1 / 2 + .5, y / r1 / 2 + .5, 90 + 140 * v);
+        g.fillStyle = `rgb(${c.map(Math.round).join(' ')})`; g.beginPath(); g.arc(x, y, pitch * (.14 + .46 * v ** 1.2), 0, TAU); g.fill();
+      }
+    }
+    line++;
+  }
+  g.restore();
 }
 
 /** Draws a print over whatever g holds, S px square. head: how far through the song the playing point is, if it plays now. till: how much of the song to draw. */

@@ -317,6 +317,12 @@ function ink(r) {
 
 const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
 const place = (x, y, z, ry = 0, s = 1) => { const c = Math.cos(ry), n = Math.sin(ry); return [c * s, 0, -n * s, 0, 0, s, 0, 0, n * s, 0, c * s, 0, x, y, z, 1]; };
+/** The words turned about their own middle as a camera shot asks for, while the rest of the picture holds still. */
+function swing([turn, tilt, roll, dist, lift], amount, [x, y, z]) {
+  const a = tilt * amount, b = roll * amount, c = Math.cos(a), s = Math.sin(a), C = Math.cos(b), S = Math.sin(b);
+  const lean = mul([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1], [C, S, 0, 0, -S, C, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  return mul(mul(place(x, y + lift * .15 * amount, z, turn * amount, 1 + (1 / (1 + (dist - 1) * .3) - 1) * amount), lean), place(-x, -y, -z));
+}
 const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 function view(eye, at, roll) {
@@ -336,9 +342,9 @@ export const shownView = () => mode === 'home' ? mode : rows.length || card.leng
 
 const cam = { eye: [0, 0, 16], at: [0, 0, 0], roll: 0 }, mouse = { x: 0, y: 0, px: -1, py: -1 };
 let scroll = 0, browse = 0, browseUntil = 0, bass = 0, gain = .5, group = place(0, 0, 0), vp = null;
-let narrow = 0, veil = 0, spread = 0;
+let narrow = 0, veil = 0, spread = 0, filmed = 0;
 const SPOT = [.75, .5, .15]; // how far lines may sit apart: sideways, in depth, turned
-export const opts = { veil: false, hold: false, zen: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] }; // away: where the widget's cover is, in this window's own -1 to 1 coordinates
+export const opts = { veil: false, hold: false, zen: false, desk: false, film: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] }; // away: where the widget's cover is, in this window's own -1 to 1 coordinates
 const drift = drifter(), direct = director();
 let pen01 = 0; // how far along its line the singing is, smoothed
 /** Where the cover sits on screen, or null when it is out of shot. */
@@ -352,6 +358,7 @@ function shot(aspect, t) {
     if (v === 'cover') return { at: [-3, .3, 0], d: fit(6.2, 7.6) };
     return { at: [-.4, -.1, .5], d: fit(5.7, 6) };
   }
+  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 12.3, 7.6) }; // the wallpaper: higher up, the buttons stand under the cover
   if (v === 'cover') return { at: [-3, -.1, .2], d: fit(7, 6.6) };
   if (v === 'lyrics') return { at: [3, .1, .5], d: fit(7.4, 5.2), swing: -.16 };
   if (opts.zen) return { at: [.15, .15, .2], d: fit(12.3, 6) };
@@ -441,6 +448,11 @@ export function draw(t = performance.now()) {
   cardOn += ((titled ? 1 : 0) - cardOn) * ease(dt, 3.5);
   gl.useProgram(line.p); gl.uniform1i(line.u.spec, 2); gl.uniform1f(line.u.wave, 0); gl.uniform1i(line.u.tex, 0); gl.uniform3fv(line.u.tint, accent); gl.uniform1f(line.u.time, time); gl.uniform1f(line.u.square, look.dots === 'square' ? 1 : 0); gl.uniform1f(line.u.lift, 0);
   group = narrow ? place(-2.95, .1, .5) : place(.35, .05, .5, -.13);
+  filmed += ((opts.film && !still ? 1 : 0) - filmed) * ease(dt, 1.5); if (filmed > .001) { // on the wallpaper the cover stays over its buttons and only the words are filmed
+    group = mul(swing(m, filmed, [2.9, .05, .5]), group); const w = mul(vp, group), x = WRAP / UNIT * 1.12;
+    const right = Math.max(...[-.7, .7].map(y => (w[0] * x + w[4] * y + w[8] * .6 + w[12]) / (w[3] * x + w[7] * y + w[11] * .6 + w[15]))); // where the longest line would end, 1 being the edge of the screen
+    if (right > .95) group = mul(place(-(right - .95) * s.d * TAN * aspect, 0, 0), group);
+  }
   const base = mul(vp, group), hideAll = shownView() === 'cover' || shownView() === 'home';
   /** One line of words, letter by letter. */
   const write = (r, mvp, sung, act, alpha) => {

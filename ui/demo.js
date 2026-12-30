@@ -11,7 +11,18 @@ const step = 4;
 export const seed = 'Coldplay';
 let loudness = .7, shuffle = false, repeat = 0, secret = '';
 const stamp = s => `[${String(s / 60 | 0).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-export const lyrics = () => songs[i][4] && ({ duration: songs[i][2], syncedLyrics: songs[i][4].map((l, n) => stamp(3 + n * step) + (l || '')).join('\n') });
+export const lyrics = title => { const s = songs.find(s => s[0] === title); return s?.[4] && { duration: s[2], syncedLyrics: s[4].map((l, n) => stamp(3 + n * step) + (l || '')).join('\n') }; };
+
+/** A made-up desktop wallpaper: evening hills over a lake. */
+function land() {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), W = c.width = 1920, H = c.height = 1080, sky = g.createLinearGradient(0, 0, 0, 640);
+  for (const [at, v] of [[0, '#16245c'], [.45, '#6a4a9c'], [.75, '#e0708a'], [1, '#ffc27a']]) sky.addColorStop(at, v); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  const sun = g.createRadialGradient(720, 520, 20, 720, 520, 420); sun.addColorStop(0, '#fff4d0'); sun.addColorStop(.18, '#ffd890'); sun.addColorStop(1, 'transparent'); g.fillStyle = sun; g.fillRect(0, 0, W, 700);
+  [['#8a5a9a', 560, 90, .004], ['#583f82', 610, 80, .006], ['#33305f', 660, 60, .009], ['#171c3c', 720, 34, .014]].forEach(([v, y, a, f], n) => { g.fillStyle = v; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 6) g.lineTo(x, y - a * (Math.sin(x * f + n * 2) + .5 * Math.sin(x * f * 2.7 + n)) * .7); g.lineTo(W, H); g.fill(); });
+  const lake = g.createLinearGradient(0, 780, 0, H); lake.addColorStop(0, '#b8628c'); lake.addColorStop(1, '#141c48'); g.fillStyle = lake; g.fillRect(0, 780, W, 300);
+  for (let i = 0; i < 90; i++) { const y = 786 + i * 3.3, w = 40 + Math.abs(Math.sin(i * 7.3)) * (60 + i * 3); g.fillStyle = `rgb(255 200 140 / ${.75 - i / 130})`; g.fillRect(720 - w / 2 + Math.sin(i * 3.1) * 26, y, w, 2.2); }
+  return c;
+}
 
 function paint(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 300;
@@ -31,6 +42,7 @@ function paint(kind) {
 }
 export function invoke(cmd, a = {}) {
   if (cmd === 'cover') return Promise.resolve(songs[i][3] ? paint(songs[i][3]) : null);
+  if (cmd === 'paper') return Promise.resolve(land());
   if (cmd === 'sign_in') return Promise.resolve('code=demo&state=' + new URL(a.url).searchParams.get('state'));
   if (cmd === 'token') { if (a.value !== undefined) secret = a.value; return Promise.resolve(secret || null); }
   if (cmd === 'window' && a.action !== 'minimize') { // the browser's own full screen stands in for the window's

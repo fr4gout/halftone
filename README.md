@@ -24,8 +24,10 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 - **Follows your music.** Start a song in Spotify, YouTube Music or a browser tab and Halftone picks it up. No account needed.
 - **Live lyrics.** Timed line by line. Letters fly in and land as each line comes up, and sung lines break into dots. Click a line to jump to it.
 - **Covers made of dots.** Album art is redrawn as thousands of dots that react to the sound. When the song changes, the dots of the old cover fly off and build the new one. Choose classic, round, square, ring or ink dots.
+- **Live wallpaper.** Your own wallpaper in dots that move with the music, or the big cover, behind your desktop icons. With lyrics, and buttons you can click.
 - **Song Prints.** Every song draws its own picture from how it sounds, in the colours of its cover. Choose groove, poster, horizon, weave or world, and collect them on a wall.
 - **Share cards.** Save a print or up to four lines of lyrics as a picture for an Instagram story or post, or as a silent video of up to 30 seconds with moving lyrics.
+- **Monthly recap.** Your month as one record: a ring for each of your top songs, with your time listened and top five. Save it as a picture or a short silent video.
 - **Your listening.** Top songs, top artists and time listened, counted on your PC and kept there.
 - **Desktop widget.** Minimize Halftone and the song, its current lyric line and its progress stay on your desktop. It can start with Windows too.
 - **Discord status.** Friends see the song, the cover and the line being sung.
@@ -37,6 +39,8 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 | Cover and lyrics | Lyrics only |
 | :---: | :---: |
 | <img src="docs/lyrics.png" alt="Dotted cover on the left, lyrics on the right"> | <img src="docs/focus.png" alt="Large lyrics across the whole window"> |
+| **Live wallpaper** | **Monthly recap** |
+| <img src="docs/0.4.0/wallpaper.webp" alt="A desktop wallpaper of hills at sunset drawn in dots, with a lyric line and player buttons in the corner"> | <img src="docs/0.4.0/recap.png" alt="The monthly recap window: a record of coloured rings above the time listened and the top five songs"> |
 | **Song Prints** | **Share cards** |
 | <img src="docs/0.3.0/wall.png" alt="A wall of round dotted prints, one for each song"> | <img src="docs/0.3.0/share.png" alt="The share window with a lyrics card and a list of lines to pick from"> |
 | **Settings** | **Desktop widget** |
@@ -84,7 +88,7 @@ Open **Settings** and choose **Connect** under Discord status, with the Discord 
 
 ## Privacy
 
-Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. Song Prints and listening counts stay on your PC, and you can turn them off or delete them in Settings. Share cards are only saved to your Pictures folder; Halftone never posts anything. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org). To find updates, it asks GitHub for the latest release.
+Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. Song Prints, listening counts and the monthly recap stay on your PC, and so does your wallpaper, and you can turn them off or delete them in Settings. Share cards are only saved to your Pictures folder; Halftone never posts anything. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org). To find updates, it asks GitHub for the latest release.
 
 ## Build it yourself
 

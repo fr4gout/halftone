@@ -28,6 +28,7 @@
 <main id="home">
   <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"></p></div>
   <p id="home-say" role="status"></p>
+  <p class="acts" id="recap-ready" hidden><button class="do"></button></p>
   <section id="flow" hidden><div class="name"><h3></h3><div><button id="flow-back" aria-label="Scroll back"></button><button id="flow-on" aria-label="Scroll on"></button></div></div><div class="items"></div></section>
   <section id="join" hidden><p>Connect Spotify and this page fills with your albums, playlists, top songs and queue. Connect Discord and friends see what you play.</p><div><button class="do" id="join-go">Connect Spotify</button><button class="do" id="join-dc">Connect Discord</button></div></section>
   <section id="shelves" hidden><h3></h3><div class="items"></div></section>
@@ -44,6 +45,7 @@
   <section id="wall" hidden><h3>Your prints</h3><div class="items"></div></section>
   <section id="stats" hidden><div class="name"><h3>Your listening</h3><div class="pick"><label><input type="radio" name="range" value="7">week</label><label><input type="radio" name="range" value="30">month</label><label><input type="radio" name="range" value="0">all time</label></div></div>
     <dl class="sums"><div><dd id="stat-time"></dd><dt>listened</dt></div><div><dd id="stat-songs"></dd><dt>songs</dt></div><div><dd id="stat-artists"></dd><dt>artists</dt></div></dl>
+    <p class="acts"><button class="do" id="recap-go">Monthly recap</button></p>
     <canvas id="days" role="img" aria-label="Listening time on each of the last 14 days"></canvas>
     <div class="tops"><div><h3>Top songs</h3><ol id="top-songs"></ol></div><div><h3>Top artists</h3><ol id="top-artists"></ol></div></div></section>
 </main>
@@ -92,6 +94,13 @@
   <section><h3>Desktop widget</h3>
     <fieldset class="row"><legend>When Halftone is minimized, show it</legend><div class="pick"><label><input type="radio" name="widget" value="desktop">on the desktop</label><label><input type="radio" name="widget" value="top">over every app</label><label><input type="radio" name="widget" value="off">never</label></div></fieldset>
     <label class="row">Start with Windows, minimized<input type="checkbox" role="switch" id="boot"></label></section>
+  <section><h3>Live wallpaper</h3>
+    <label class="row">Music behind the desktop icons<input type="checkbox" role="switch" id="wall-on"></label>
+    <div id="wall-more" hidden>
+      <fieldset class="row"><legend>Show</legend><div class="pick"><label><input type="radio" name="wall-look" value="paper">my wallpaper in dots</label><label><input type="radio" name="wall-look" value="cover">the big cover</label></div></fieldset>
+      <label class="row">Lyrics on the wallpaper<input type="checkbox" role="switch" id="wall-words"></label>
+      <div id="wall-sides"><fieldset class="row"><legend>Song and buttons on the</legend><div class="pick"><label><input type="radio" name="wall-side" value="left">left</label><label><input type="radio" name="wall-side" value="right">right</label></div></fieldset></div></div>
+    <div class="row"><p id="wall-say" role="status">Your own wallpaper stays as it is, and comes back when you turn this off.</p></div></section>
   <section><h3>Dots</h3>
     <fieldset class="row"><legend>Shape of the dots in the cover</legend><div class="pick"><label><input type="radio" name="dots" value="">classic</label><label><input type="radio" name="dots" value="round">round</label><label><input type="radio" name="dots" value="square">square</label><label><input type="radio" name="dots" value="ring">ring</label><label><input type="radio" name="dots" value="ink">ink</label></div></fieldset></section>
   <section><h3>Lyrics and motion</h3>
@@ -110,8 +119,10 @@
   <div class="top"><h2 id="share-name">Share</h2><button id="share-close" aria-label="Close"></button></div>
   <div class="look"><canvas id="card" role="img" aria-label="The card"></canvas></div>
   <fieldset id="share-set">
-    <fieldset class="row"><legend>Card</legend><div class="pick"><label><input type="radio" name="kind" value="print">print</label><label><input type="radio" name="kind" value="lyrics">lyrics</label><label><input type="radio" name="kind" value="moving">moving lyrics</label></div></fieldset>
-    <p id="share-none">Lyric cards work for the song that is playing, when it has lyrics.</p>
+    <div id="recap-set"><fieldset class="row"><legend>Month</legend><div class="pick" id="recap-months"></div></fieldset>
+    <fieldset class="row"><legend>Card</legend><div class="pick"><label><input type="radio" name="recap" value="picture">picture</label><label><input type="radio" name="recap" value="moving">moving</label></div></fieldset></div>
+    <div id="song-set"><fieldset class="row"><legend>Card</legend><div class="pick"><label><input type="radio" name="kind" value="print">print</label><label><input type="radio" name="kind" value="lyrics">lyrics</label><label><input type="radio" name="kind" value="moving">moving lyrics</label></div></fieldset>
+    <p id="share-none">Lyric cards work for the song that is playing, when it has lyrics.</p></div>
     <fieldset class="row"><legend>Size</legend><div class="pick"><label><input type="radio" name="shape" value="story">story</label><label><input type="radio" name="shape" value="post">post</label></div></fieldset>
     <div id="share-lines"><p>Lines</p><div id="share-rows"></div></div>
     <p class="acts"><button class="do" id="share-save"></button><button id="share-copy">Copy</button></p>

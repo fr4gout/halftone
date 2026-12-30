@@ -3,16 +3,20 @@ import { now, fft, lyrics, cover, accent, css, on, clock, control, invoke, activ
 import { icon } from './icons.js';
 
 const $ = id => document.getElementById(id), art = $('art'), g = art.getContext('2d'), line = $('line');
-const N = 30, CELL = 4, LEFT = 146, STEP = 6;
+const N = 30, CELL = 4, STEP = 6;
+/* The live wallpaper opens this page a second time as its buttons: no frame, keys always out, and no words, because the wallpaper has them. */
+const wall = new URLSearchParams(location.search).has('keys'); let bare = false, LEFT = 146, rest = false;
+function dress() { bare = wall && localStorage.wallLook === 'cover'; LEFT = bare ? 2 : 146; document.body.classList.toggle('wall', wall); document.body.classList.toggle('bare', bare); }
+dress(); addEventListener('storage', dress);
 const small = Object.assign(document.createElement('canvas'), { width: N, height: N }).getContext('2d', { willReadFrequently: true });
-const loose = Float32Array.from({ length: N * N }, () => Math.random()), bars = new Float32Array(64);
+const loose = Float32Array.from({ length: N * N }, () => Math.random()), bars = new Float32Array(240);
 let px = null, old = null, born = 0, shown = null, tall = 0, falling = false, bass = 0, last = performance.now(), tint = css(accent);
 
 const swap = (el, s) => { if (el.textContent === s) return; el.textContent = s; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); };
 on('now', () => {
   swap($('title'), now.title || 'Nothing is playing');
   swap($('artist'), now.title ? [now.artist, now.playing ? appName(now.app) : 'paused'].filter(Boolean).join(' · ') : 'Start a song in any player');
-  icon($('toggle'), now.playing ? 'pause' : 'play');
+  icon($('toggle'), now.playing ? 'pause' : 'play'); document.body.classList.toggle('faint', wall && !now.playing); document.body.classList.toggle('none', wall && !now.title);
 });
 on('cover', () => {
   small.imageSmoothingQuality = 'high'; small.drawImage(cover, 0, 0, N, N); old = px; px = small.getImageData(0, 0, N, N).data; born = performance.now(); falling = false;
@@ -20,7 +24,8 @@ on('cover', () => {
 });
 let gone = 1;
 const show = on => { gone = on ? 0 : performance.now(); document.querySelector('main').classList.toggle('out', !on); if (on) { old = null; falling = true; born = performance.now(); } }; // the dots of the big cover rain in and build the small one
-if (globalThis.__TAURI__) globalThis.__TAURI__.event.listen('widget', e => show(e.payload)); else { globalThis.show = show; show(true); }
+const T = globalThis.__TAURI__; T?.event.listen(wall ? 'wall-keys' : 'widget', e => show(e.payload)); if (!T) globalThis.show = show; if (!T || wall) show(true);
+if (wall) T?.event.listen('wall-rest', e => { rest = e.payload; });
 document.querySelector('.deck').onclick = e => { const a = e.target.closest('button')?.dataset.do; if (a) control(a); };
 for (const b of document.querySelectorAll('[data-do]')) if (b.id !== 'toggle') icon(b, b.dataset.do);
 icon($('open'), 'focus');
@@ -47,17 +52,17 @@ function picture(data, out, t, h, fall) {
 
 function frame(t) {
   requestAnimationFrame(frame);
-  if (t - last < 22 || (gone && t - gone > 400)) return; // half speed is plenty for a widget, and none while it is away
+  if (t - last < 22 || rest || (gone && t - gone > 400)) return; // half speed is plenty for a widget, and none while it is away
   const dt = Math.min(.05, (t - last) / 1000), d = Math.min(2, devicePixelRatio), w = art.clientWidth, h = art.clientHeight, time = t / 1000; last = t;
   if (!w) return;
   if (art.width !== Math.round(w * d) || art.height !== Math.round(h * d)) { art.width = Math.round(w * d); art.height = Math.round(h * d); }
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
   bass += ((fft[1] + fft[2] + fft[3]) / 3 - bass) * (1 - Math.exp(-dt * 12));
   const age = look.calm ? 9 : (t - born) / 1000;
-  if (old && age < .8) picture(old, age / .8, time, h);
-  if (px) picture(px, 1 - Math.min(1, Math.max(0, age - (old ? .25 : 0)) / .9), time, h, falling);
+  if (old && age < .8 && !bare) picture(old, age / .8, time, h);
+  if (px && !bare) picture(px, 1 - Math.min(1, Math.max(0, age - (old ? .25 : 0)) / .9), time, h, falling);
 
-  const lt = lyricTime(), l = lyrics.synced && lyrics.lines[activeLine(lyrics.lines, lt)], text = l && lt < l.end + 1 ? l.text : '';
+  const lt = lyricTime(), l = lyrics.synced && lyrics.lines[activeLine(lyrics.lines, lt)], text = !wall && l && lt < l.end + 1 ? l.text : '';
   if (text !== shown) { shown = line.textContent = text; line.classList.remove('in'); void line.offsetWidth; line.classList.add('in'); }
   if (text) {
     const sung = Math.min(1, Math.max(0, (lt - l.t) / Math.max(.4, Math.min(l.end - l.t, .7 + text.length * .12)))), over = line.scrollWidth - line.clientWidth;
@@ -65,8 +70,8 @@ function frame(t) {
   }
 
   /* sound and progress in one: bars before the playhead are lit. With no words to show they grow into the space. */
-  tall += ((text || $('open').matches(':focus-visible') || document.querySelector('main:hover') ? 0 : 1) - tall) * (1 - Math.exp(-dt * 5));
-  const cols = Math.min(64, Math.floor((w - LEFT - 12) / STEP)), done = now.dur ? clock() / now.dur : 0, rows = 3 + tall * 5, base = h - 11;
+  tall += ((text || wall || $('open').matches(':focus-visible') || document.querySelector('main:hover') ? 0 : 1) - tall) * (1 - Math.exp(-dt * 5));
+  const cols = Math.min(bars.length, Math.floor((w - LEFT - 12) / STEP)), done = now.dur ? clock() / now.dur : 0, rows = 3 + tall * 5, base = h - 11;
   for (let c = 0; c < cols; c++) {
     const v = now.playing ? fft[Math.min(47, c / cols * 48 | 0)] : 0; bars[c] += (v - bars[c]) * (1 - Math.exp(-dt * (v > bars[c] ? 24 : 7)));
     const lit = c / cols < done, high = bars[c] * rows * 1.2, x = LEFT + c * STEP + 2;
