@@ -14,12 +14,13 @@ use windows::{
 };
 
 /// The page can only send people to these places.
-const ALLOWED: [&str; 5] = [
+const ALLOWED: [&str; 6] = [
     "spotify:",
     "https://accounts.spotify.com/authorize?",
     "https://developer.spotify.com/dashboard",
     "https://discord.com/developers/applications",
-    "https://music.youtube.com/search?",
+    "https://music.youtube.com/",
+    "https://open.spotify.com/",
 ];
 
 fn launch(url: &str) -> std::result::Result<(), String> {

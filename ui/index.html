@@ -26,7 +26,9 @@
 <p id="spoken" class="sr" aria-live="off"></p>
 <div id="song"><h1 id="title"></h1><p id="artist"></p></div>
 <main id="home">
-  <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"></p></div>
+  <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"></p>
+    <div id="begin"><div id="choices" role="group" aria-label="Where do you listen?" hidden><button value="spotify"><b>Spotify</b><span>free or Premium</span></button><button value="youtube"><b>YouTube Music</b><span>opens in your browser</span></button><button value=""><b>Something else</b><span>any app or browser tab</span></button></div>
+    <p id="begin-wait" role="status" hidden><i></i><i></i><i></i><span class="sr">Waiting for a song</span></p><p class="acts" id="begin-acts"></p></div></div>
   <p id="home-say" role="status"></p>
   <p class="acts" id="recap-ready" hidden><button class="do"></button></p>
   <section id="flow" hidden><div class="name"><h3></h3><div><button id="flow-back" aria-label="Scroll back"></button><button id="flow-on" aria-label="Scroll on"></button></div></div><div class="items"></div></section>
@@ -101,7 +103,8 @@
       <label class="row">Lyrics on the wallpaper<input type="checkbox" role="switch" id="wall-words"></label>
       <div id="wall-sides"><fieldset class="row"><legend>Song and buttons on the</legend><div class="pick"><label><input type="radio" name="wall-side" value="left">left</label><label><input type="radio" name="wall-side" value="right">right</label></div></fieldset></div></div>
     <div class="row"><p id="wall-say" role="status">Your own wallpaper stays as it is, and comes back when you turn this off.</p></div></section>
-  <section><h3>Dots</h3>
+  <section><h3>Cover</h3>
+    <fieldset class="row"><legend>Show the cover as</legend><div class="pick"><label><input type="radio" name="body" value="">picture</label><label><input type="radio" name="body" value="record">record</label><label><input type="radio" name="body" value="cassette">cassette</label><label><input type="radio" name="body" value="cd">CD</label></div></fieldset>
     <fieldset class="row"><legend>Shape of the dots in the cover</legend><div class="pick"><label><input type="radio" name="dots" value="">classic</label><label><input type="radio" name="dots" value="round">round</label><label><input type="radio" name="dots" value="square">square</label><label><input type="radio" name="dots" value="ring">ring</label><label><input type="radio" name="dots" value="ink">ink</label></div></fieldset></section>
   <section><h3>Lyrics and motion</h3>
     <div class="row"><span>Lyric timing for this song</span><div class="step"><button data-nudge="-0.1" aria-label="Lyrics later">&#x2212;</button><button data-nudge="0" id="offset" title="Reset to zero"></button><button data-nudge="0.1" aria-label="Lyrics earlier">+</button></div></div>

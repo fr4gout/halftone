@@ -16,8 +16,9 @@ function radio(name, value, set) { for (const r of document.getElementsByName(na
 const motion = () => { opts.hold = localStorage.camera === 'still'; };
 radio('camera', localStorage.camera || 'drift', v => { localStorage.camera = v; motion(); }); motion();
 radio('motion', localStorage.motion || '', v => { localStorage.motion = v; relook(); });
+radio('body', look.shape, v => { localStorage.shape = v; relook(); });
 radio('dots', look.dots, v => { localStorage.dots = v; relook(); });
-radio('playin', localStorage.playIn || '', v => { localStorage.playIn = v; });
+const playIn = () => radio('playin', localStorage.playIn || '', v => { localStorage.playIn = v; }); playIn(); on('begin', playIn);
 const widget = () => invoke('window', { action: 'widget-' + (localStorage.widget || 'desktop') });
 radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); widget();
 const boot = async set => { try { $('boot').checked = !!await invoke('startup', { set }); } catch { $('boot').checked = false; $('boot').disabled = true; } }; // Windows keeps this one

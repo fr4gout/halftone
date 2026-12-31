@@ -102,4 +102,12 @@ for (const loud of [0, -.3]) {
   for (let i = 300; i < 600; i += 30) { assert.ok(seen[i + 1] > .8, `hit ${seen[i + 1]}`); assert.ok(seen[i + 20] < .2, `between ${seen[i + 20]}`); }
 }
 assert.equal(meter()(new Array(48).fill(0), 0, 10, 1 / 60), 0);
+// Every look fits the dots there are, uses nearly all of them, and stays inside the picture.
+const { SHAPES, layout } = await import('./shapes.js');
+for (const shape of SHAPES.slice(1)) for (const count of [128 * 128, 72 * 72]) {
+  const { dots, pitch } = layout(shape, count); let used = 0;
+  assert.equal(dots.length, count * 4); assert.ok(pitch > .002 && pitch < .1);
+  for (let i = 0; i < count; i++) if (dots[i * 4 + 2]) { used++; assert.ok(Math.abs(dots[i * 4]) <= .51 && Math.abs(dots[i * 4 + 1]) <= .61, `${shape} leaves the picture`); }
+  assert.ok(used > count * .9, `${shape} wastes dots: ${used} of ${count}`);
+}
 console.log('ok');

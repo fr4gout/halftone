@@ -1,12 +1,12 @@
 [package]
 name = "halftone"
-version = "0.4.0"
+version = "0.5.0"
 description = "A dot-matrix music player for Windows that follows whatever is playing"
 repository = "https://github.com/fr4gout/halftone"
 edition = "2021"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # custom-protocol embeds ui/ in the exe, so plain `cargo build --release` is enough (no tauri-cli)

@@ -8,6 +8,7 @@ import { thumb, reveal } from './thumb.js';
 import { spotify, here, level, setLevel } from './spotify.js';
 import './player.js';
 import { fill } from './home.js';
+import { first } from './begin.js';
 import { openPrints } from './prints.js';
 import './share.js';
 import './discord.js';
@@ -25,7 +26,7 @@ let back = 'both';
 function show(v) {
   const zen = v === 'focus', was = view === 'focus';
   if (zen && !was) back = view; else if (!zen) localStorage.view = v;
-  view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : Math.min(1, $('home').scrollTop / 320);
+  view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : first() ? -.5 : Math.min(1, $('home').scrollTop / 320);
   document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', PAGES.includes(v)); document.body.classList.toggle('at-prints', v === 'prints');
   if (zen !== was) invoke('window', { action: zen ? 'focus-on' : 'focus-off' });
   if (v === 'home') fill(); if (v === 'prints') openPrints();
@@ -107,6 +108,7 @@ on('suggest', () => {
     return b;
   }));
 });
+on('first-song', () => setTimeout(() => show('both'), 900)); // the first song ever: straight to its cover and words
 let greeted = false;
 on('spotify', () => { if (spotify.user && !greeted) { greeted = true; show('home'); } }); // connected: start from home
 seek.addEventListener('pointermove', e => {

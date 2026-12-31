@@ -24,6 +24,7 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 - **Follows your music.** Start a song in Spotify, YouTube Music or a browser tab and Halftone picks it up. No account needed.
 - **Live lyrics.** Timed line by line. Letters fly in and land as each line comes up, and sung lines break into dots. Click a line to jump to it.
 - **Covers made of dots.** Album art is redrawn as thousands of dots that react to the sound. When the song changes, the dots of the old cover fly off and build the new one. Choose classic, round, square, ring or ink dots.
+- **Record, cassette or CD.** Show the cover as something that plays: it turns with the song and slows to a stop when you pause.
 - **Live wallpaper.** Your own wallpaper in dots that move with the music, or the big cover, behind your desktop icons. With lyrics, and buttons you can click.
 - **Song Prints.** Every song draws its own picture from how it sounds, in the colours of its cover. Choose groove, poster, horizon, weave or world, and collect them on a wall.
 - **Share cards.** Save a print or up to four lines of lyrics as a picture for an Instagram story or post, or as a silent video of up to 30 seconds with moving lyrics.
@@ -39,6 +40,8 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 | Cover and lyrics | Lyrics only |
 | :---: | :---: |
 | <img src="docs/lyrics.png" alt="Dotted cover on the left, lyrics on the right"> | <img src="docs/focus.png" alt="Large lyrics across the whole window"> |
+| **Record, cassette or CD** | **First start** |
+| <img src="docs/0.5.0/looks.webp" alt="A sunset cover in dots, first as a spinning record, then as a cassette, then as a shining CD"> | <img src="docs/0.5.0/first-start.png" alt="The question Where do you listen? next to the Halftone logo in dots"> |
 | **Live wallpaper** | **Monthly recap** |
 | <img src="docs/0.4.0/wallpaper.webp" alt="A desktop wallpaper of hills at sunset drawn in dots, with a lyric line and player buttons in the corner"> | <img src="docs/0.4.0/recap.png" alt="The monthly recap window: a record of coloured rings above the time listened and the top five songs"> |
 | **Song Prints** | **Share cards** |
@@ -52,7 +55,7 @@ Spotify, YouTube Music or any browser tab: the cover, the lyrics and the control
 
 1. Download the `x64-setup.exe` file from the [latest release](https://github.com/fr4gout/halftone/releases/latest).
 2. Run it. It installs for your user only, so it does not ask for administrator rights.
-3. Play something.
+3. Say where you listen, and play something.
 
 After that Halftone keeps itself up to date: it looks for new releases here on GitHub and installs them when you close it. You can turn that off in **Settings**.
 

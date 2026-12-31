@@ -1,4 +1,5 @@
 // Shared by the player and the desktop widget: playback state, a steady clock, lyrics, cover art.
+import { SHAPES } from './shapes.js';
 
 const T = globalThis.__TAURI__;
 export const now = { app: '', title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, seekable: false, shuffle: null, repeat: null, cover: -1 };
@@ -9,10 +10,10 @@ let demo, base = 0, at = 0, key = '';
 
 /* How things look, shared by the window and the widget: the shape of the dots, and whether to hold still. */
 export const DOTS = ['', 'round', 'square', 'ring', 'ink'];
-export const look = { calm: false, less: false, dots: '' };
+export const look = { calm: false, less: false, dots: '', shape: '' }; // shape: the cover flat, or as a record, a cassette or a CD
 const wants = globalThis.document && matchMedia('(prefers-reduced-motion: reduce)');
 export function relook() {
-  look.less = localStorage.motion === 'less'; look.calm = look.less || wants.matches; look.dots = DOTS.includes(localStorage.dots) ? localStorage.dots : '';
+  look.less = localStorage.motion === 'less'; look.calm = look.less || wants.matches; look.dots = DOTS.includes(localStorage.dots) ? localStorage.dots : ''; look.shape = SHAPES.includes(localStorage.shape) ? localStorage.shape : '';
   document.documentElement.classList.toggle('calm', look.calm);
 }
 if (wants) { relook(); wants.addEventListener('change', relook); addEventListener('storage', relook); }
@@ -196,13 +197,21 @@ async function findArt() {
   return url ? createImageBitmap(await (await fetch(url, { signal: AbortSignal.timeout(6000) })).blob()) : null;
 }
 
+/** While nothing plays: Halftone's own mark, dot for dot as in icons/icon.ico. */
+function logo(g, n) {
+  const mid = n / 2; g.fillStyle = '#000'; g.fillRect(0, 0, n, n); // square by square, because a soft edge would come out as loose dots
+  ['#ffeed0', '#ffdaab', '#ffc684', '#ffb05c', '#f89552', '#f07848', '#e85c3e', '#c44c4a', '#a03c52'].forEach((c, y) => {
+    g.fillStyle = c; for (const x of y === 4 ? [0, 1, 2, 3, 4, 5, 6] : y === 3 || y === 5 ? [0, 1, 2, 4, 5, 6] : [0, 1, 5, 6]) for (let v = -4; v < 5; v++) { const w = Math.sqrt(20 - v * v) | 0; g.fillRect(mid + (x - 3) * 12 - w, mid + (y - 4) * 10 + v, w * 2 + 1, 1); }
+  });
+}
+
 const PAIRS = [[.08, .5], [.03, .62], [.07, .72], [.52, .04], [.95, .55], [.6, .09], [.05, .46], [.88, .64]]; // [light, shadow] hues
 /** The same song always gets the same picture: one of three patterns, with its own colours and shape. */
 function invent(g, n, name) {
   let h = 2166136261; for (const c of name) h = Math.imul(h ^ c.codePointAt(0), 16777619);
   const rnd = () => { h = Math.imul(h ^ h >>> 15, 2246822519) + 1 | 0; return (h >>> 8 & 0xffff) / 0xffff; };
   rnd(); rnd();
-  const kind = name ? Math.floor(rnd() * 3) : 0, [hue, far] = PAIRS[name ? Math.floor(rnd() * PAIRS.length) : 0], a = rnd() * 6.28, f = 5 + rnd() * 7, k = .5 + rnd();
+  const kind = Math.floor(rnd() * 3), [hue, far] = PAIRS[Math.floor(rnd() * PAIRS.length)], a = rnd() * 6.28, f = 5 + rnd() * 7, k = .5 + rnd();
   const tone = (t, v) => [0, .33, .67].map(o => v * (.56 + .44 * Math.cos(6.283 * (t - o))));
   const d = g.createImageData(n, n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -232,7 +241,7 @@ function paint(img) {
     const s = Math.min(img.width, img.height);
     g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.imageSmoothingQuality = 'high';
     g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n);
-  } else invent(g, n, key.trim());
+  } else if (key.trim()) invent(g, n, key.trim()); else logo(g, n);
   const d = g.getImageData(0, 0, n, n), p = d.data, lum = [];
   for (let i = 0; i < p.length; i += 4) lum.push(p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11);
   const s = [...lum].sort((a, b) => a - b), lo = s[s.length * .02 | 0], hi = Math.max(s[s.length * .995 | 0], lo + 110);

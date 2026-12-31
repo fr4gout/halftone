@@ -15,7 +15,7 @@ pub async fn update_find(app: AppHandle, ready: State<'_, Ready>) -> Result<Opti
         return Ok(Some(update.version.clone()));
     }
     // A copy that was never installed would stay old while the installer updated another one.
-    if !std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists()) {
+    if !crate::startup::installed() {
         return Err("This copy was not installed, so it can’t update itself. Get the installer from GitHub.".into());
     }
     let offline = |e: tauri_plugin_updater::Error| format!("Could not get updates from GitHub. ({e})");

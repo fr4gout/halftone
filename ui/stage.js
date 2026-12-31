@@ -1,5 +1,6 @@
 // The 3D scene: a wall of dots showing the cover, lyric lines in space, and the camera that films them.
-import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, DOTS } from './core.js';
+import { now, fft, lyrics, cover, accent, on, lyricTime, activeLine, cleanTrack, look, pair, clock, DOTS } from './core.js';
+import { SHAPES, layout as lay, PIVOT, REACH, RIM, INNER, REEL, HEIGHT, FULL, EMPTY } from './shapes.js';
 import { drifter, director, heading } from './camera.js';
 
 const canvas = document.getElementById('stage');
@@ -11,10 +12,46 @@ const COVER = 128, GRID = { '': 128, round: 100, square: 100, ring: 72, ink: 100
 const NOISE = `float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`;
 
 const wallVS = `#version 300 es
-layout(location=0) in float src;
-uniform mat4 mvp; uniform sampler2D from, to, spec; uniform float mixv, time, unit, calm, dim, veil, leave; uniform vec4 away; uniform vec3 tint; uniform int n, style;
+layout(location=0) in float src; layout(location=1) in vec4 part;
+uniform mat4 mvp; uniform sampler2D from, to, spec; uniform float mixv, time, unit, calm, dim, veil, leave, song, burst, pitch, beat; uniform vec2 spin; uniform int shape; uniform vec4 away; uniform vec3 tint; uniform int n, style;
 out vec3 col; out float lum;
 ${NOISE}
+vec2 turn(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
+vec3 sample2(vec2 uv, float k){ return mix(texture(from, uv).rgb, texture(to, uv).rgb, k); }
+float room(){ return shape == 0 ? 1. : shape == 2 ? .78 : .8; } // a cover fades out at its edges, these do not: keep them clear of the top bar and the words
+/* The cover as a record (1), a cassette (2) or a CD (3). Answers where the dot is, its colour c, and how bright and big it is, l. */
+vec3 looks(float k, out vec3 c, out float l){
+  vec2 q = part.xy; int kind = int(part.z + .5); float z = 0., r = length(q); c = vec3(0.); l = 0.;
+  if (kind == 1) { // the label, with the cover on it
+    c = sample2(vec2(.5 + q.x / ${(INNER * 2 - .03).toFixed(3)}, .5 - q.y / ${(INNER * 2 - .03).toFixed(3)}), k); l = dot(c, vec3(.3, .59, .11)); c += tint * .07; l = max(l, .06); q = turn(q, -spin.x); z = .12 + l * .12;
+  } else if (kind == 2) { // the grooves: light lies across them and stays put while they turn
+    float far = (${RIM} - r) / ${(RIM - INNER).toFixed(3)}, s = texture(spec, vec2(.04 + far * .7, .5)).r, track = smoothstep(.0, .12, abs(fract(far * 4.) - .5));
+    vec3 own = sample2(vec2(.5 + q.x, .5 - q.y), k); q = turn(q, -spin.x); float a = atan(q.y, q.x);
+    float sheen = pow(abs(cos(a - .75)), 26.) + .55 * pow(abs(cos(a - 2.25)), 40.), done = smoothstep(-.02, .02, song - far);
+    vec3 ink = mix(tint, own, .45); l = (.05 + sheen * .5 + s * s * .34 + done * .05) * (.45 + .55 * track);
+    c = ink * (.22 + done * .26 + s * s * .7) + mix(ink, vec3(1.), .55) * sheen * .8; z = s * s * .22 * (1. - calm);
+  } else if (kind == 3) { // the arm follows the song from the rim to the label
+    float far = mix(${RIM}, ${INNER}, song), d = ${Math.hypot(...PIVOT).toFixed(4)}, open = acos((d * d + ${(REACH * REACH).toFixed(4)} - far * far) / (2. * d * ${REACH}));
+    q = turn(q, ${(Math.atan2(-PIVOT[1], -PIVOT[0]) + Math.PI / 2).toFixed(4)} + open) + vec2(${PIVOT}); c = mix(vec3(.86, .88, .88), tint, .25 + part.w * .6) * (.75 + part.w * .5); l = .3 + part.w * .35; z = .5;
+  } else if (kind == 4) { // the shell is printed with the cover
+    c = sample2(vec2(.5 + q.x, .5 - q.y), k); l = dot(c, vec3(.3, .59, .11)); if (part.w > .5) { c = c * .45 + tint * .07; l *= .6; } z = l * .16 + part.w * .12;
+  } else if (kind == 5) { c = mix(tint, vec3(1.), .25) * .62; l = .22; z = .2;
+  } else if (kind == 6 || kind == 7) { // reels: one gives, the other takes
+    float side = part.w, full = side < 0. ? 1. - song : song, pack = sqrt(mix(${(EMPTY * EMPTY).toFixed(5)}, ${(FULL * FULL).toFixed(5)}, full)), a = side < 0. ? spin.x : spin.y;
+    if (kind == 7) { float s = texture(spec, vec2(.05 + r * 3., .5)).r, b = atan(q.y, q.x) , sheen = pow(abs(cos(b - .9)), 14.); l = r < pack ? .07 + s * .2 + sheen * .2 : 0.; c = mix(tint, vec3(.5, .4, .34), .5) * (.34 + s * .5 + sheen * .5); z = -.12; }
+    else { q = turn(q, a); c = vec3(.92, .93, .9); l = .42; z = .1; }
+    q += vec2(side * ${REEL}, ${HEIGHT});
+    if (abs(q.x) > .285 || abs(q.y - ${HEIGHT}) > .096) l = 0.;
+  } else if (kind == 8 || kind == 9) { // the disc: light fans out from the middle and wanders as it tilts
+    vec2 at = vec2(.5 + q.x / .98, .5 - q.y / .98); q = turn(q, -spin.x); float a = atan(q.y, q.x), s = texture(spec, vec2(.03 + r * 1.5, .5)).r, lean = sin(time * .35) * .5 * (1. - calm);
+    float fan = pow(abs(cos(a - .8 - lean)), 9.) + .6 * pow(abs(cos(a + .7 - lean * .6)), 22.);
+    vec3 bow = .5 + .5 * cos(6.283 * (r * 2.3 + a * .16 + lean * .4 + vec3(0., .33, .67)));
+    if (kind == 8) { c = sample2(at, k); l = dot(c, vec3(.3, .59, .11)); c = c * (1. - fan * .35) + mix(bow, vec3(1.), .3) * fan * (.34 + beat * .3); c += tint * .1; l = max(max(l, fan * .5), .07); }
+    else { l = .05 + fan * .3; c = mix(tint, bow, .3) * (.3 + fan * .7); }
+    z = l * .1 + s * s * .2 * (1. - calm) + (q.x * lean + q.y * sin(time * .27 + 1.) * .4 * (1. - calm)) * 1.6;
+  }
+  return vec3(q * 6. * room(), z);
+}
 void main(){
   int was = int(src + .5);
   vec2 cell = vec2(gl_VertexID % n, gl_VertexID / n), to2 = (cell + .5) / float(n);
@@ -31,12 +68,20 @@ void main(){
   float a = h * 6.283 + time * .4;
   p += vec3(cos(a) * .25, sin(a) * .25, .3 + 1.7 * h) * fly;
   vec2 e = smoothstep(vec2(.5), vec2(.36), abs(g - .5));
-  float fade = e.x * e.y * (1. - veil * smoothstep(.36, .6, g.y)); // dots step aside for the controls
+  float fade = e.x * e.y;
+  if (shape > 0) {
+    float kk = smoothstep(0., 1., mixv * 1.6 - .6 * h), hop = 4. * kk * (1. - kk) * (1. - calm);
+    p = looks(kk, c, l) + vec3(cos(a) * .3, sin(a) * .3, .3 + 1.4 * h) * hop; fade = step(.001, l);
+  }
+  // Between two looks every dot is thrown into the air and lands in its new place.
+  p += vec3(cos(h * 40.) * (.4 + h), sin(h * 40.) * (.4 + h), h * 2.6) * burst; fade *= 1. - burst * .55;
+  fade *= 1. - veil * smoothstep(.36, .6, .5 - p.y / 6.); // dots step aside for the controls
   gl_Position = mvp * vec4(p, 1.);
   lum = l * fade;
   col = (style == 4 ? mix(vec3(1., .97, .9), tint, .7) * (.4 + .16 * l) : c * (.62 + .22 * l + s * .3)) * fade * dim;
   float size = style == 0 ? .3 + .46 * sqrt(l) + s * .1 : style == 3 ? .42 + .56 * sqrt(l) + s * .1 : style == 4 ? 1.05 * sqrt(l) + s * .06 : style == 2 ? .16 + .62 * sqrt(l) + s * .08 : .16 + .76 * sqrt(l) + s * .1;
-  gl_PointSize = max(1., unit * 6. / float(n) * size / gl_Position.w);
+  gl_PointSize = max(1., unit * 6. * room() * pitch * size / gl_Position.w);
+  if (shape > 0 && l <= 0.) gl_Position = vec4(2., 2., 2., 1.);
   // Minimizing: every dot heads for its place in the widget.
   if (leave > 0.) {
     float e = clamp(leave * 1.5 - .5 * (h * .6 + (1. - g.x) * .4), 0., 1.); e = e * e * (3. - 2. * e);
@@ -183,6 +228,19 @@ const plain = gl.createVertexArray(), wallShape = gl.createVertexArray(), wallFr
 /** A vertex array with one float attribute, size numbers each, stepping once per vertex or per instance. */
 function shape(vao, buffer, size, per) { gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(0, per); gl.bindVertexArray(plain); }
 gl.bindBuffer(gl.ARRAY_BUFFER, wallFrom); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER), gl.DYNAMIC_DRAW); shape(wallShape, wallFrom, 1, 0);
+const wallPart = gl.createBuffer(); gl.bindVertexArray(wallShape); gl.bindBuffer(gl.ARRAY_BUFFER, wallPart); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(COVER * COVER * 4), gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+/* The look on screen, and the way to the next one: up in the air until half way, then down again. */
+let body = null, bodyFor = '', pitch = 1 / COVER, hopping = 1, speed = 0; const spin = [0, 0];
+function dress(dt, still) {
+  if (body === null) { body = look.shape; hopping = 1; }
+  if (body !== look.shape && hopping >= 1) hopping = still ? .5 : 0;
+  const before = hopping; hopping = Math.min(1, hopping + dt / 1.3); if (before <= .5 && hopping > .5) body = look.shape;
+  if (body + grid !== bodyFor) { bodyFor = body + grid; pitch = 1 / grid; if (body) { const l = lay(body, grid * grid); pitch = l.pitch; gl.bindBuffer(gl.ARRAY_BUFFER, wallPart); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.dots); } }
+  const song = now.dur ? Math.min(1, clock() / now.dur) : 0, pack = f => Math.sqrt(EMPTY ** 2 + (FULL ** 2 - EMPTY ** 2) * f);
+  speed += ((now.playing && !still ? 1 : 0) - speed) * ease(dt, now.playing ? 1.6 : 1.1); // it takes a moment to get going, and to come to rest
+  if (body === 'cassette') { spin[0] += dt * speed * .14 / pack(1 - song); spin[1] += dt * speed * .14 / pack(song); } else spin[0] += dt * speed * (body === 'cd' ? 1.1 : .8);
+  gl.uniform1i(wall.u.shape, SHAPES.indexOf(body)); gl.uniform2f(wall.u.spin, spin[0] % 6.283185, spin[1] % 6.283185); gl.uniform1f(wall.u.song, song); gl.uniform1f(wall.u.pitch, pitch); gl.uniform1f(wall.u.beat, bass); gl.uniform1f(wall.u.burst, still ? 0 : Math.sin(Math.min(1, hopping) * Math.PI));
+}
 gl.bindVertexArray(plain);
 gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -358,7 +416,7 @@ function shot(aspect, t) {
     if (v === 'cover') return { at: [-3, .3, 0], d: fit(6.2, 7.6) };
     return { at: [-.4, -.1, .5], d: fit(5.7, 6) };
   }
-  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 12.3, 7.6) }; // the wallpaper: higher up, the buttons stand under the cover
+  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 13.4, 7.6) }; // the wallpaper: higher up, the buttons stand under the cover
   if (v === 'cover') return { at: [-3, -.1, .2], d: fit(7, 6.6) };
   if (v === 'lyrics') return { at: [3, .1, .5], d: fit(7.4, 5.2), swing: -.16 };
   if (opts.zen) return { at: [.15, .15, .2], d: fit(12.3, 6) };
@@ -438,8 +496,8 @@ export function draw(t = performance.now()) {
   gl.uniformMatrix4fv(wall.u.mvp, false, wm);
   bind(0, art[0]); bind(1, art[1]);
   gl.uniform1i(wall.u.from, 0); gl.uniform1i(wall.u.to, 1); gl.uniform1i(wall.u.spec, 2);
-  gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
-  gl.uniform1f(wall.u.dim, (shownView() === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : shownView() === 'lyrics' ? .35 : 1) * (now.playing ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * (behind ? 1.25 : 1));
+  gl.uniform1i(wall.u.n, artMix < 1 ? grid : grid = GRID[look.dots]); dress(dt, still); gl.uniform1i(wall.u.style, DOTS.indexOf(look.dots)); gl.uniform3fv(wall.u.tint, accent); gl.uniform1f(wall.u.leave, opts.leave); gl.uniform4fv(wall.u.away, opts.away); gl.uniform1f(wall.u.mixv, artMix); gl.uniform1f(wall.u.time, time); gl.uniform1f(wall.u.calm, still);
+  gl.uniform1f(wall.u.dim, (shownView() === 'home' ? (narrow ? .4 : 1) * (1 - opts.sunk * .75) + bass * .25 : behind ? .3 : shownView() === 'lyrics' ? .35 : 1) * (now.playing || !now.title ? 1 : .6)); gl.uniform1f(wall.u.unit, H / (2 * TAN) * (behind ? 1.25 : 1));
   gl.bindVertexArray(wallShape); gl.drawArrays(gl.POINTS, 0, grid * grid);
 
   /* title card */

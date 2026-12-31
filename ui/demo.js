@@ -9,6 +9,7 @@ const songs = [
 let i = +(new URLSearchParams(location.search).get('song') || 0), pos = +(new URLSearchParams(location.search).get('t') || 0), playing = true, last = performance.now(), v = 1;
 const step = 4;
 export const seed = 'Coldplay';
+let quiet = new URLSearchParams(location.search).has('quiet'); // nothing plays until something is opened
 let loudness = .7, shuffle = false, repeat = 0, secret = '';
 const stamp = s => `[${String(s / 60 | 0).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
 export const lyrics = title => { const s = songs.find(s => s[0] === title); return s?.[4] && { duration: s[2], syncedLyrics: s[4].map((l, n) => stamp(3 + n * step) + (l || '')).join('\n') }; };
@@ -41,7 +42,7 @@ function paint(kind) {
   return c;
 }
 export function invoke(cmd, a = {}) {
-  if (cmd === 'cover') return Promise.resolve(songs[i][3] ? paint(songs[i][3]) : null);
+  if (cmd === 'cover') return Promise.resolve(quiet ? null : songs[i][3] ? paint(songs[i][3]) : null);
   if (cmd === 'paper') return Promise.resolve(land());
   if (cmd === 'sign_in') return Promise.resolve('code=demo&state=' + new URL(a.url).searchParams.get('state'));
   if (cmd === 'token') { if (a.value !== undefined) secret = a.value; return Promise.resolve(secret || null); }
@@ -49,6 +50,7 @@ export function invoke(cmd, a = {}) {
     const on = a.action === 'focus-on' || (a.action === 'fullscreen' && !document.fullscreenElement);
     (on ? document.documentElement.requestFullscreen() : document.fullscreenElement ? document.exitFullscreen() : Promise.resolve()).catch(() => {});
   }
+  if (cmd === 'open' && quiet) { if (window.__missing && a.url === 'spotify:') return Promise.reject('Windows has no app for that link.'); setTimeout(() => { quiet = false; pos = 0; }, 6000); }
   if (cmd === 'volume') { if (a.set != null) loudness = a.set; return Promise.resolve(loudness); }
   if (cmd !== 'control') { (window.__calls ??= []).push([cmd, a]); return Promise.resolve(window.__answer?.[cmd] ?? null); }
   if (a.action === 'shuffle') shuffle = !!a.pos;
@@ -60,6 +62,7 @@ export function invoke(cmd, a = {}) {
 }
 export function run(receive, spectrum) {
   const tick = () => {
+    if (quiet) return receive({ app: '', title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, seekable: false, shuffle: null, repeat: null, cover: 0 });
     const t = performance.now(); if (playing) pos += (t - last) / 1000; last = t;
     const [title, artist, dur] = songs[i];
     if (pos > dur) invoke('control', { action: 'next' });
@@ -68,6 +71,6 @@ export function run(receive, spectrum) {
   tick(); setInterval(tick, 250);
   setInterval(() => {
     const t = pos + (performance.now() - last) / 1000, beat = Math.exp(-(t * 2 % 1) * 5), swell = .62 + .24 * Math.sin(t * .9) * Math.sin(t * .37 + 1) + .14 * Math.sin(t * 2.6);
-    spectrum(Array.from({ length: 48 }, (_, b) => playing ? Math.min(1, Math.max(0, swell - b * .009 + .22 * Math.sin(t * 5 + b * .8) * Math.sin(t * 2.3 + b * .31) + (b < 9 ? beat * .4 - .2 : 0))) : 0));
+    spectrum(Array.from({ length: 48 }, (_, b) => playing && !quiet ? Math.min(1, Math.max(0, swell - b * .009 + .22 * Math.sin(t * 5 + b * .8) * Math.sin(t * 2.3 + b * .31) + (b < 9 ? beat * .4 - .2 : 0))) : 0));
   }, 33);
 }

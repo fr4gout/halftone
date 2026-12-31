@@ -5,6 +5,7 @@ import * as sp from './spotify.js';
 import { suggested, play } from './suggest.js';
 import { thumb, reveal } from './thumb.js';
 import { icon } from './deck.js';
+import { words, first } from './begin.js';
 
 const $ = id => document.getElementById(id), home = $('home');
 const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
@@ -86,10 +87,13 @@ export async function fill(force) {
   else if (failed.length) put(failed[0].message || 'Spotify is not answering right now.');
 }
 /* The playing song has the top of the page; its cover is drawn behind by the stage and sinks away as you scroll. */
-home.addEventListener('scroll', () => { opts.sunk = Math.min(1, home.scrollTop / 320); }, { passive: true });
+const sink = () => { opts.sunk = first() ? -.5 : Math.min(1, home.scrollTop / 320); }; // the first start has the page to itself, so the picture hangs lower and brighter
+home.addEventListener('scroll', sink, { passive: true }); on('begin', sink);
 let sung = '';
+const top = () => { [$('onair').textContent, $('onair-by').textContent] = words() || [now.title, now.artist]; };
+on('begin', top);
 on('now', () => {
-  $('onair').textContent = now.title || 'Nothing is playing'; $('onair-by').textContent = now.title ? now.artist : 'Pick something below, or start a song in any player.';
+  top();
   const l = lyrics.synced && lyrics.lines[activeLine(lyrics.lines, lyricTime())], text = l && lyricTime() < l.end + 2 ? l.text : '';
   if (text === sung) return; sung = text;
   const el = $('onair-line'); el.textContent = text; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');

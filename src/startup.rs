@@ -13,10 +13,25 @@ pub const QUIET: &str = "--quiet";
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: PCWSTR = w!("Halftone");
 
+/// Whether this is the copy the installer put in place, and not a loose or test build.
+pub fn installed() -> bool {
+    std::env::current_exe().is_ok_and(|exe| exe.with_file_name("uninstall.exe").exists())
+}
+
+fn listed() -> bool {
+    // SAFETY: constant names, and no buffer is asked to be filled.
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
+}
+
 /// Turns it on or off, or with nothing given just looks. Answers whether it is on.
+/// There is one entry for all copies, so only the installed one may have it: a test build that took it
+/// would start with Windows in its place, with settings of its own. Looking also takes the entry back.
 #[tauri::command]
 pub fn startup(set: Option<bool>) -> Result<bool, String> {
-    let result = match set {
+    if !installed() {
+        return Err("Only the installed Halftone can start with Windows.".into());
+    }
+    let result = match set.or(listed().then_some(true)) {
         Some(true) => {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let line = HSTRING::from(format!("\"{}\" {QUIET}", exe.display()));
@@ -31,6 +46,5 @@ pub fn startup(set: Option<bool>) -> Result<bool, String> {
     if result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND {
         return Err(result.to_hresult().message());
     }
-    // SAFETY: constant names, and no buffer is asked to be filled.
-    Ok(unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, None, None) } == ERROR_SUCCESS)
+    Ok(listed())
 }
