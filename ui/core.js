@@ -53,52 +53,71 @@ export function parseLrc(src) {
 
 export const activeLine = (lines, t) => lines.findLastIndex(l => l.t <= t);
 
-const NOISE = /\s*[([][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|hd|4k|mv|m\/v|explicit|feat|ft)\b[^)\]]*[)\]]/gi;
-export function cleanTrack(title, artist) {
-  title = title.replace(NOISE, '').replace(/\s+-\s+(\d{4} )?remaster(ed)?.*$/i, '').replace(/\s+(feat|ft)\.? .*$/i, '').trim();
+const NOISE = /\s*[([](?:(?:with|from)\b[^)\]]*|[^)\]]*\b(?:official|video|audio|lyrics?|visuali[sz]er|remaster(?:ed)?|hd|4k|mv|m\/v|explicit|feat|ft)\b[^)\]]*)[)\]]/gi;
+const TAIL = /\s+(?:official|lyrics?|music|full)(?:\s+(?:music|lyrics?|hd|4k))?\s+(?:video|audio|mv|m\/v|visuali[sz]er|song)(?:\s+(?:hd|4k))?$/i;
+/** "Radio Edit", "Live at Wembley", "2011 Remaster": says which recording it is, and is no title. */
+const VERSION = /^(?:(?:\d{4}|radio|single|album|extended|original|acoustic|live|mono|stereo|demo|instrumental|bonus|from|sped|slowed)\b.*|.*\b(?:remaster(?:ed)?|version|edit|mix|remix|soundtrack))$/i;
+/** What a song is really called and who made it. app is the player, when known: Spotify's artists are always right, a video's may be a channel. */
+export function cleanTrack(title, artist, app = '') {
+  const sure = /spotify|halftone|webview2/i.test(app) || /\s-\s+Topic$/i.test(artist);
+  title = title.replace(NOISE, '').replace(TAIL, '').replace(/\s+(feat|ft)\.? .*$/i, '').trim() || title;
   artist = artist.replace(/\s+-\s+Topic$/i, '').replace(/VEVO$/i, '').trim();
-  // YouTube uploads are usually named "Artist - Title".
-  const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(title);
-  return m ? { artist: m[1], title: m[2] } : { artist, title };
+  const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(title), is = s => norm(s) === norm(artist) || (norm(artist).length > 2 && norm(s).length > 2 && alike(s, artist));
+  if (sure) return { artist, title: m ? m[1] : title }; // "Shallow - Radio Edit"
+  if (!m) {
+    const named = /^(.+?)\s+['‘“"](.+)['’”"]$/.exec(title); // "BTS (방탄소년단) 'Dynamite'"
+    return named ? { artist: named[1].replace(/\s*\([^)]*\)/g, ''), title: named[2] } : { artist, title: title.split(/\s+[|｜]\s+/)[0] };
+  }
+  const song = m[2].split(/\s+[|｜]\s+/)[0];
+  if (is(m[1])) return { artist: m[1], title: song };
+  if (is(m[2]) || VERSION.test(m[2])) return { artist, title: m[1] }; // "Title - Artist", "Title - Live"
+  return { artist: m[1], title: song }; // an upload by somebody else: "Artist - Title"
 }
+const names = s => s.split(/\s*(?:,|;|\/|&|\bfeat\b|\bft\b)\s*/i).filter(Boolean);
+/** Whether two lists of artists share anybody. */
+const kin = (a, b) => names(a).some(x => names(b).some(y => alike(x, y)));
 
 const norm = s => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 export const alike = (a, b) => { a = norm(a); b = norm(b); return !!a && !!b && (a.includes(b) || b.includes(a)); };
 /** Catalogue artwork for a song; the artist has to match too, because a wrong cover is worse than none. */
 export function artMatch(results, title, artist) {
-  return results.find(r => r.artworkUrl100 && alike(r.trackName, title) && alike(r.artistName, artist))?.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb');
+  return results.find(r => r.artworkUrl100 && alike(r.trackName, title) && kin(r.artistName, artist))?.artworkUrl100.replace(/\d+x\d+bb/, '600x600bb');
 }
 /** A recording the lyrics database lists as having no words. */
 export const isInstrumental = (hits, title, dur) => hits.some(h => h.instrumental && alike(h.trackName, title) && (!dur || Math.abs(h.duration - dur) < 6));
 
-export function bestMatch(hits, title, dur) {
+/** The right words for a song. Another artist's song of the same name only counts when it is just as long: names get written in different scripts. */
+export function bestMatch(hits, title, dur, artist = '') {
   const want = norm(title);
   return hits
-    .filter(h => (h.syncedLyrics || h.plainLyrics) && (norm(h.trackName).includes(want) || want.includes(norm(h.trackName))))
+    .filter(h => (h.syncedLyrics || h.plainLyrics) && alike(h.trackName, title))
     .map(h => {
-      const off = dur > 0 ? Math.abs(h.duration - dur) : 0;
-      return { h, score: off + (h.syncedLyrics && off < 20 ? 0 : 1000) };
+      const off = dur > 0 ? Math.abs(h.duration - dur) : 0, other = !!artist && !!h.artistName && !kin(h.artistName, artist);
+      return { h, drop: other && !(dur > 0 && off < 2.5), score: off + (norm(h.trackName) === want ? 0 : 4) + (other ? 2000 : 0) + (h.syncedLyrics && off < 20 ? 0 : 1000) };
     })
+    .filter(x => !x.drop)
     .sort((a, b) => a.score - b.score)[0]?.h;
 }
 
 /* ---------- lookup ---------- */
 
-const search = q => fetch('https://lrclib.net/api/search?' + new URLSearchParams(q)).then(r => {
+const search = q => fetch('https://lrclib.net/api/search?' + new URLSearchParams(q), { signal: AbortSignal.timeout(9000) }).then(r => {
   if (!r.ok) throw new Error(r.status);
   return r.json();
 });
 
 /** The words of any song: { state: 'ready' | 'none' | 'instrumental', lines, synced }. Throws when the database can't be reached. */
-export async function findLyrics(name, by, dur) {
-  const { title, artist } = cleanTrack(name, by), answer = (state, lines = [], synced = false) => ({ state, lines, synced });
+export async function findLyrics(name, by, dur, app) {
+  const { title, artist } = cleanTrack(name, by, app), answer = (state, lines = [], synced = false) => ({ state, lines, synced });
   let hit = demo?.lyrics(name), hits = [];
   if (!hit) {
-    hits = artist ? await search({ track_name: title, artist_name: artist }) : [];
-    hit = bestMatch(hits, title, dur);
-    if (!hit?.syncedLyrics) {
-      hits = [...hits, ...await search({ q: `${artist} ${title}`.trim() })];
-      hit = bestMatch(hits, title, dur);
+    // Narrow first, then wider: by title and artist, by the first artist only, and last by title alone for uploads that name no artist.
+    const lead = names(artist)[0] || '', full = name.replace(NOISE, '').replace(TAIL, ''), off = () => dur > 0 ? Math.abs(hit.duration - dur) : 0;
+    const asks = [artist && { track_name: title, artist_name: artist }, full !== title && !full.includes('|') && { q: `${alike(full, lead) ? '' : lead} ${full}`.trim() }, { q: `${lead} ${title}`.trim() }, dur > 0 && { track_name: title }].filter(Boolean);
+    for (const [i, ask] of asks.entries()) {
+      if (hit && (hit.syncedLyrics && off() < (i > 1 ? 20 : 3) || i > 2)) break; // a live version has a length of its own, so one more look for the exact one
+      try { hits = [...hits, ...await search(ask)]; } catch (e) { if (!hits.length) throw e; break; } // what was found so far still counts
+      hit = bestMatch(hits, title, dur, artist);
     }
   }
   if (!hit) return answer(isInstrumental(hits, title, dur) ? 'instrumental' : 'none');
@@ -107,6 +126,7 @@ export async function findLyrics(name, by, dur) {
   const rows = (hit.plainLyrics || hit.syncedLyrics.replace(/\[[^\]]*\]/g, '')).split('\n').map(s => s.trim()).filter(Boolean);
   return answer('ready', rows.map(text => ({ t: 0, end: 0, text })));
 }
+let sought = 0, again = 0; // the length the words were looked up with, and how often that was corrected
 async function loadLyrics(mine) {
   const set = found => { Object.assign(lyrics, found); emit('lyrics'); };
   set({ state: 'loading', lines: [], synced: false });
@@ -114,7 +134,7 @@ async function loadLyrics(mine) {
   await new Promise(r => setTimeout(r, 700));
   if (mine !== key) return;
   try {
-    const found = await findLyrics(now.title, now.artist, now.dur);
+    sought = now.dur; const found = await findLyrics(now.title, now.artist, now.dur, now.app);
     if (mine === key) set(found);
   } catch {
     if (mine !== key) return;
@@ -154,6 +174,9 @@ function receive(next) {
     if (now.title) loadLyrics(key);
     else { Object.assign(lyrics, { state: 'idle', lines: [] }); emit('lyrics'); }
   }
+  // Browsers often give the last song's length at first. The right one can mean a different recording, so look again.
+  if (fresh) again = 0;
+  else if (now.title && now.dur && lyrics.state !== 'loading' && Math.abs(now.dur - sought) > 3 && again < 2) { again++; loadLyrics(key); }
   if (art || fresh) loadCover();
   // Players without their own repeat (browser tabs, mostly) get one here.
   if (loop.on && !fresh && now.repeat == null && now.seekable && now.playing && now.dur > 5 && now.dur - clock() < .7) control('seek', 0);
@@ -187,9 +210,9 @@ async function loadCover() {
 let artFor = '', artFound;
 export function artUrl() { if (artFor !== key) { artFor = key; artFound = lookUpArt(); artFound.catch(() => { artFor = ''; }); } return artFound; }
 async function lookUpArt() {
-  const { title, artist } = cleanTrack(now.title, now.artist), signal = AbortSignal.timeout(6000);
+  const { title, artist } = cleanTrack(now.title, now.artist, now.app), signal = AbortSignal.timeout(6000);
   if (!artist) return null;
-  const q = new URLSearchParams({ term: `${artist} ${title}`, entity: 'song', limit: 10 });
+  const q = new URLSearchParams({ term: `${names(artist)[0]} ${title}`, entity: 'song', limit: 10 });
   return artMatch((await (await fetch('https://itunes.apple.com/search?' + q, { signal })).json()).results, title, artist) || null;
 }
 async function findArt() {
@@ -261,8 +284,8 @@ function paint(img) {
 export const loop = { on: false };
 export const css = c => `rgb(${c.map(x => Math.min(255, x * 255) | 0).join(' ')})`;
 /** seek: set while Halftone's own player has the song, which seeks better than Windows can. next: set when that player has nothing lined up. going: finding what to play next. */
-export const hands = { seek: null, next: null, going: false };
-export const control = (action, pos) => { if (action === 'seek') { jump(pos); if (hands.seek) return hands.seek(pos); } emit(action); if (action === 'next' && hands.next) return hands.next(); return invoke('control', { action, pos }); };
+export const hands = { seek: null, next: null, prev: null, going: false };
+export const control = (action, pos) => { if (action === 'seek') { jump(pos); if (hands.seek) return hands.seek(pos); } emit(action); if (action === 'next' && hands.next) return hands.next(); if (action === 'prev' && hands.prev) return hands.prev(); return invoke('control', { action, pos }); };
 
 export function appName(id) {
   const s = id.toLowerCase();

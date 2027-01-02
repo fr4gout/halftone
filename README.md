@@ -67,12 +67,13 @@ Halftone needs Microsoft's WebView2, which Windows 11 already has. The installer
 
 You only need this to search and play Spotify from inside Halftone. Following the Spotify app works without it.
 
-Spotify limits how many people can use one shared sign-in, so most people need their own free Spotify app entry. It takes about two minutes and needs a Premium account:
+Spotify limits how many people can use one shared sign-in, so everyone makes their own free Spotify app entry, once. It takes about two minutes and needs a Premium account. Choose **Connect Spotify** and Halftone walks you through it:
 
-1. In Halftone, open **Settings** and choose **Use your own Spotify app**.
-2. Open the [Spotify dashboard](https://developer.spotify.com/dashboard), create an app, and tick **Web API** and **Web Playback SDK**.
-3. Add this redirect URI: `http://127.0.0.1:8898/callback`
-4. Paste the app's **Client ID** into Halftone and choose **Connect**.
+1. Open the [Spotify dashboard](https://developer.spotify.com/dashboard). Halftone copies the address you need next.
+2. Create an app, add `http://127.0.0.1:8898/callback` under **Redirect URIs**, tick **Web API** and **Web Playback SDK**, and save.
+3. Copy the app's **Client ID**. Halftone picks it up, and you choose **Connect**.
+
+Spotify ends every sign-in after six months. Halftone then asks you to connect again, which takes one click.
 
 ## Set up Discord
 
@@ -91,7 +92,7 @@ Open **Settings** and choose **Connect** under Discord status, with the Discord 
 
 ## Privacy
 
-Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. Song Prints, listening counts and the monthly recap stay on your PC, and so does your wallpaper, and you can turn them off or delete them in Settings. Share cards are only saved to your Pictures folder; Halftone never posts anything. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org). To find updates, it asks GitHub for the latest release.
+Halftone has no server and no tracking. Your Spotify sign-in is kept in the Windows Credential Manager. While the Spotify setup is open, Halftone looks for a copied Client ID and ignores anything else you copy. Song Prints, listening counts and the monthly recap stay on your PC, and so does your wallpaper, and you can turn them off or delete them in Settings. Share cards are only saved to your Pictures folder; Halftone never posts anything. To find lyrics, covers and suggestions, it sends song and artist names to [LRCLIB](https://lrclib.net), Apple's iTunes Search, [MusicBrainz](https://musicbrainz.org) and [ListenBrainz](https://listenbrainz.org). To find updates, it asks GitHub for the latest release.
 
 ## Build it yourself
 

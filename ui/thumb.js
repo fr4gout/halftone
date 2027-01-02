@@ -38,12 +38,13 @@ function tick(t) {
   if (moving.size) requestAnimationFrame(tick);
 }
 function draw({ g, c, n, px, img, in: grown, real }) {
-  const S = c.width, k = S / n, mid = (n - 1) / 2; g.clearRect(0, 0, S, S);
+  const S = c.width, k = S / n, mid = (n - 1) / 2, square = look.dots === 'square' || k < 3; // tiny dots are squares anyway, and cheaper g.clearRect(0, 0, S, S);
   for (let i = 0; i < n * n; i++) {
     const x = i % n, y = i / n | 0, r = px ? px[i * 4] : 40, gr = px ? px[i * 4 + 1] : 46, b = px ? px[i * 4 + 2] : 45, l = (r * .3 + gr * .6 + b * .1) / 255;
-    const wave = Math.max(0, Math.min(1, grown * 2.2 - Math.hypot(x - mid, y - mid) / mid * .85)), dot = (.3 + .62 * Math.sqrt(l)) * wave, size = k * (dot + (1.05 - dot) * real);
+    const wave = Math.max(0, Math.min(1, grown * 2.2 - Math.hypot(x - mid, y - mid) / mid * .85)), dot = (.34 + .6 * Math.sqrt(l)) * wave, size = k * (dot + (1.05 - dot) * real);
     g.fillStyle = `rgb(${Math.min(255, r * 1.15 + 8) | 0} ${Math.min(255, gr * 1.15 + 8) | 0} ${Math.min(255, b * 1.15 + 8) | 0})`;
-    g.fillRect(x * k + (k - size) / 2, y * k + (k - size) / 2, size, size);
+    if (square || size > k) g.fillRect(x * k + (k - size) / 2, y * k + (k - size) / 2, size, size);
+    else { g.beginPath(); g.arc((x + .5) * k, (y + .5) * k, size / 2, 0, 6.2832); g.fill(); }
   }
   if (img && real > .02) { g.globalAlpha = real * real; g.drawImage(img, 0, 0, S, S); g.globalAlpha = 1; }
 }

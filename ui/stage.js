@@ -176,6 +176,31 @@ void main(){
   float twinkle = .5 + .5 * sin(time * (.6 + h.x) + i * 2.4), ends = smoothstep(4.5, 3., abs(p.y));
   col = vec4(mix(tint, vec3(.7, .85, .88), h.y) * twinkle * ends * (.14 + bass * .4), 1.);
 }`;
+/* Home: a sea of dots under the cover. It mirrors the cover like water does, and the sound runs across it in rings. */
+const SEA = [210, 84], LEVEL = -2.7; // dots across and into the distance, and how high the water stands
+const seaVS = `#version 300 es
+uniform mat4 mvp; uniform sampler2D from, to, spec; uniform vec3 eye, tint; uniform float mixv, time, unit, bass, show, still; out vec4 col;
+${NOISE}
+vec3 art(vec2 uv){ return mix(texture(from, uv).rgb, texture(to, uv).rgb, smoothstep(0., 1., mixv)); }
+void main(){
+  vec2 cell = vec2(gl_VertexID % ${SEA[0]}, gl_VertexID / ${SEA[0]}), q = cell / vec2(${SEA[0] - 1}., ${SEA[1] - 1}.); float h = hash(cell);
+  float deep = q.y * q.y, z = mix(9., -34., deep), x = -3. + (q.x - .5 + (mod(cell.y, 2.) - .5) * .5 / ${SEA[0]}.) * mix(24., 74., deep);
+  float r = length(vec2(x + 3., z * .8)), s = texture(spec, vec2(clamp(r * .045, .02, .9), .5)).r;
+  float ring = sin(r * 1.9 - time * 2.6), swell = sin(x * .42 + time * .55) * .5 + sin(z * .5 - time * .42 + x * .16) * .5;
+  float y = swell * .13 + ring * s * (.16 + bass * .3) * (1. - still) * exp(-r * .035);
+  vec3 p = vec3(x, ${LEVEL.toFixed(2)} + y, z); gl_Position = mvp * vec4(p, 1.);
+  // What the water shows here: follow the look from the eye, off the surface, to the cover standing at z = 0.
+  float away = max(eye.z - z, .1), up = 3.1 * (eye.y - ${LEVEL.toFixed(2)}) * max(z, 0.) / away, side = eye.x + (x - eye.x) * eye.z / away;
+  vec2 uv = vec2((side + 3.) / 6. + .5 + (swell + ring * s) * .03, .5 - (${LEVEL.toFixed(2)} + up * (1. + swell * .08) - .3) / 6.);
+  vec2 e = smoothstep(vec2(.5), vec2(.3), abs(uv - .5)); float mirror = e.x * e.y * step(0., z);
+  vec3 c = art(clamp(uv, 0., 1.)), glow = art(vec2(fract((x + 3.) * .045 + .5), .25 + deep * .5));
+  float crest = smoothstep(-.1, .32, y);
+  vec3 sea = mix(tint, glow, .55) * (.2 + crest * .42 + s * s * .45 + bass * .14) * (.45 + .55 * exp(-r * .07));
+  float fade = smoothstep(.02, .24, q.y) * smoothstep(1., .45, q.y) * smoothstep(0., .12, q.x) * smoothstep(1., .88, q.x);
+  col = vec4((sea + c * mirror * (.8 + bass * .4)) * fade * show * (.8 + h * .4), 1.);
+  float l = max(c.r, max(c.g, c.b)) * mirror;
+  gl_PointSize = clamp(unit * (.05 + .05 * crest + .05 * l + s * .03) / gl_Position.w, 1., 16.);
+}`;
 const dotFS = `#version 300 es
 precision mediump float; in vec4 col; out vec4 o;
 void main(){ o = vec4(col.rgb * smoothstep(.5, .3, length(gl_PointCoord - .5)), 0.); }`;
@@ -214,7 +239,7 @@ let built = false, warmFrames = 0, fence, warmed;
 /** Settles once the first pictures are on screen, so nothing else animates into the start-up hitch. */
 export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); });
 function build() {
-  const all = [wall, line, loose, dust, blur, final];
+  const all = [wall, line, loose, dust, sea, blur, final];
   if (parallel && !all.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
   for (const { p, u } of all) {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || gl.getAttachedShaders(p).map(s => gl.getShaderInfoLog(s)).join('\n'));
@@ -222,7 +247,7 @@ function build() {
   }
   return built = true;
 }
-const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, dotFS);
+const wall = program(wallVS, wallFS), line = program(lineVS, lineFS), loose = program(looseVS, dotFS), dust = program(dustVS, dotFS), sea = program(seaVS, dotFS);
 const blur = program(fullVS, blurFS), final = program(fullVS, finalFS);
 const plain = gl.createVertexArray(), wallShape = gl.createVertexArray(), wallFrom = gl.createBuffer();
 /** A vertex array with one float attribute, size numbers each, stepping once per vertex or per instance. */
@@ -324,7 +349,7 @@ function burst(r) {
 function makeCard() {
   card.forEach(burst);
   card = []; if (!now.title) return;
-  const { title, artist } = cleanTrack(now.title, now.artist);
+  const { title, artist } = cleanTrack(now.title, now.artist, now.app);
   // Biggest size that keeps words whole and stays within three rows.
   const words = title.split(/\s+/), fits = z => { const w = WRAP / z; pen.font = face; return words.every(x => pen.measureText(x).width <= w) && wrap(title, w).length <= 3; };
   const size = [2.1, 1.7, 1.35, 1.05, .8].find(fits) ?? .7, big = wrap(title, WRAP / size), small = wrap(artist || ' ', WRAP / .62).slice(0, 2);
@@ -400,7 +425,7 @@ export const shownView = () => mode === 'home' ? mode : rows.length || card.leng
 
 const cam = { eye: [0, 0, 16], at: [0, 0, 0], roll: 0 }, mouse = { x: 0, y: 0, px: -1, py: -1 };
 let scroll = 0, browse = 0, browseUntil = 0, bass = 0, gain = .5, group = place(0, 0, 0), vp = null;
-let narrow = 0, veil = 0, spread = 0, filmed = 0;
+let water = 0, narrow = 0, veil = 0, spread = 0, filmed = 0;
 const SPOT = [.75, .5, .15]; // how far lines may sit apart: sideways, in depth, turned
 export const opts = { veil: false, hold: false, zen: false, desk: false, film: false, sunk: 0, leaving: false, leave: 0, away: [1, -1, .1, .1] }; // away: where the widget's cover is, in this window's own -1 to 1 coordinates
 const drift = drifter(), direct = director();
@@ -411,7 +436,7 @@ export let coverBox = null;
 function shot(aspect, t) {
   const fit = (w, h) => Math.max(w / (2 * TAN * aspect), h / (2 * TAN));
   const v = shownView();
-  if (v === 'home') return narrow ? { at: [-3, .5, 0], d: fit(5.6, 5) } : { at: [-3 - 2.35 * aspect, -1.45 - opts.sunk * 2.2, 0], d: fit(0, 10.4), swing: .16 }; // whole cover, top right, rising as the page scrolls
+  if (v === 'home') return narrow ? { at: [-3, .5, 0], d: fit(5.6, 5) } : { at: [-3 - 2.35 * aspect, -1.45 - opts.sunk * 2.2, 0], d: fit(0, 10.4), swing: .16, pitch: .13 }; // whole cover, top right, rising as the page scrolls
   if (narrow) {
     if (v === 'cover') return { at: [-3, .3, 0], d: fit(6.2, 7.6) };
     return { at: [-.4, -.1, .5], d: fit(5.7, 6) };
@@ -466,7 +491,7 @@ export function draw(t = performance.now()) {
     s.at[1] += m[4] * free; s.at[2] += cur.spot[1] * SPOT[1] * free; s.d *= near;
   }
   const yaw = (s.swing || 0) + live * (turn * .13 * (1 - spread * .6) + mouse.x * .05) + m[0] * spread;
-  const pitch = live * (tilt * .06 * (1 - spread * .6) - mouse.y * .035) + m[1] * spread;
+  const pitch = (s.pitch || 0) + live * (tilt * .06 * (1 - spread * .6) - mouse.y * .035) + m[1] * spread;
   artMix = Math.min(1, artMix + dt / (still ? .25 : 1.9));
   opts.leave = Math.min(1, Math.max(0, opts.leave + (opts.leaving ? dt / .5 : -dt / 1.1)));
   const dive = Math.sin(artMix * Math.PI); // a new cover pulls the camera through the scattering dots
@@ -484,6 +509,14 @@ export function draw(t = performance.now()) {
   gl.useProgram(dust.p); gl.uniformMatrix4fv(dust.u.mvp, false, vp);
   gl.uniform1f(dust.u.time, still ? 0 : time); gl.uniform1f(dust.u.unit, unit); gl.uniform1f(dust.u.bass, bass); gl.uniform3fv(dust.u.tint, accent);
   gl.drawArrays(gl.POINTS, 0, 420);
+
+  /* the sea under it, at home only */
+  water += ((shownView() === 'home' && !narrow ? Math.max(0, 1 - Math.max(0, opts.sunk) * 1.9) * (opts.leaving ? 0 : 1) * (now.playing || !now.title ? 1 : .6) : 0) - water) * ease(dt, 2.6);
+  if (water > .01) {
+    gl.useProgram(sea.p); gl.uniformMatrix4fv(sea.u.mvp, false, vp); bind(0, art[0]); bind(1, art[1]); gl.uniform1i(sea.u.from, 0); gl.uniform1i(sea.u.to, 1); gl.uniform1i(sea.u.spec, 2);
+    gl.uniform3fv(sea.u.eye, cam.eye); gl.uniform3fv(sea.u.tint, accent); gl.uniform1f(sea.u.mixv, artMix); gl.uniform1f(sea.u.time, still ? 0 : time); gl.uniform1f(sea.u.unit, unit); gl.uniform1f(sea.u.bass, still ? 0 : bass); gl.uniform1f(sea.u.show, water); gl.uniform1f(sea.u.still, still);
+    gl.drawArrays(gl.POINTS, 0, SEA[0] * SEA[1]);
+  }
 
   /* cover */
   const behind = narrow && shownView() !== 'cover';

@@ -5,7 +5,7 @@ import { openSearch, searching } from './search.js';
 import { openSettings } from './settings.js';
 import { suggested, play } from './suggest.js';
 import { thumb, reveal } from './thumb.js';
-import { spotify, here, level, setLevel } from './spotify.js';
+import { spotify, here, level, setLevel, playingTrack, isSaved, setSaved } from './spotify.js';
 import './player.js';
 import { fill } from './home.js';
 import { first } from './begin.js';
@@ -163,6 +163,26 @@ for (const [id, name] of [['gear', 'sliders'], ['glass', 'search'], ['clear', 'c
 for (const b of document.querySelectorAll('[data-view]')) icon(b, b.dataset.view);
 for (const b of document.querySelectorAll('[data-win]')) icon(b, { minimize: 'minus', maximize: 'box', close: 'cross' }[b.dataset.win]);
 $('toggle').onclick = () => control('toggle'); $('prev').onclick = () => control('prev'); $('next').onclick = () => control('next');
+
+/* Like: save the playing Spotify song to Liked Songs. Only shown when Spotify is the source, so it never likes the wrong track. */
+const likeBtn = $('like'); icon(likeBtn, 'heart'); let likeId = null, likeBusy = false, likeSeq = 0;
+function showLike(on) { likeBtn.setAttribute('aria-pressed', !!on); const t = on ? 'Remove from Liked Songs' : 'Save to Liked Songs'; likeBtn.setAttribute('aria-label', t); likeBtn.title = t; }
+async function refreshLike() {
+  const mine = ++likeSeq;
+  if (!spotify.user || !now.title || appName(now.app) !== 'Spotify') { likeBtn.hidden = true; likeId = null; return; }
+  try {
+    const track = await playingTrack(); if (mine !== likeSeq) return;
+    likeId = track?.id || null; likeBtn.hidden = !likeId; if (!likeId) return;
+    const on = await isSaved(likeId); if (mine !== likeSeq) return; showLike(on);
+  } catch { likeBtn.hidden = true; likeId = null; }
+}
+likeBtn.onclick = async () => {
+  if (likeBusy || !likeId) return; likeBusy = true;
+  const on = likeBtn.getAttribute('aria-pressed') !== 'true'; showLike(on); // optimistic
+  try { await setSaved(likeId, on); } catch (e) { showLike(!on); put($('note'), e.message || String(e)); }
+  likeBusy = false;
+};
+on('track', refreshLike); on('spotify', refreshLike);
 document.addEventListener('click', e => {
   const d = e.target.closest?.('button')?.dataset;
   if (d?.view) show(d.view);

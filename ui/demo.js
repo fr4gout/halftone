@@ -44,7 +44,11 @@ function paint(kind) {
 export function invoke(cmd, a = {}) {
   if (cmd === 'cover') return Promise.resolve(quiet ? null : songs[i][3] ? paint(songs[i][3]) : null);
   if (cmd === 'paper') return Promise.resolve(land());
+  if (cmd === 'sign_in' && window.__hang) return new Promise((_, no) => { window.__drop = () => no('cancelled'); }); // a browser tab that was closed
+  if (cmd === 'sign_cancel') { window.__drop?.(); return Promise.resolve(); }
   if (cmd === 'sign_in') return Promise.resolve('code=demo&state=' + new URL(a.url).searchParams.get('state'));
+  if (cmd === 'copied_id') return Promise.resolve(window.__copied || null);
+  if (cmd === 'spotify_dbrts') return Promise.resolve(window.__dbrts ?? null);
   if (cmd === 'token') { if (a.value !== undefined) secret = a.value; return Promise.resolve(secret || null); }
   if (cmd === 'window' && a.action !== 'minimize') { // the browser's own full screen stands in for the window's
     const on = a.action === 'focus-on' || (a.action === 'fullscreen' && !document.fullscreenElement);

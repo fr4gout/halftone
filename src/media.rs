@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::{sync::Mutex, thread, time::Duration, time::Instant, time::SystemTime};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use windows::{
-    core::Result,
+    core::{Error, Result, HRESULT},
     Media::MediaPlaybackAutoRepeatMode as Repeat,
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
@@ -13,6 +13,24 @@ use windows::{
     },
     Storage::Streams::DataReader,
 };
+
+/// How long a player gets to answer. One that hangs must not stop Halftone from following the others.
+const PATIENCE: Duration = Duration::from_millis(800);
+
+/// Waits for Windows to finish something, but not forever.
+macro_rules! soon {
+    ($op:expr) => {{
+        let (op, until) = ($op, Instant::now() + PATIENCE);
+        while op.Status()?.0 == 0 {
+            if Instant::now() > until {
+                let _ = op.Cancel();
+                return Err(Error::new(HRESULT(0x8007_05B4_u32 as i32), "The player did not answer."));
+            }
+            thread::sleep(Duration::from_millis(3));
+        }
+        op.get()
+    }};
+}
 
 const TICKS: f64 = 10_000_000.0; // WinRT time is in 100ns units
 const UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000; // 1601 -> 1970
@@ -74,15 +92,32 @@ fn is_playing(s: &Session) -> bool {
         .is_ok_and(|p| p == Status::Playing)
 }
 
-/// The session making sound wins; otherwise the one Windows considers current.
-fn pick(sessions: &Sessions) -> Option<Session> {
-    let current = sessions.GetCurrentSession().ok();
-    if current.as_ref().is_some_and(is_playing) {
-        return current;
-    }
-    let all = sessions.GetSessions().ok()?;
-    all.into_iter().find(is_playing).or(current)
+/// Every player Windows knows: the ones making sound first, and among those the one it considers current.
+fn ranked(sessions: &Sessions) -> Result<Vec<Session>> {
+    let all = sessions.GetSessions()?;
+    let mut list: Vec<Session> = sessions.GetCurrentSession().into_iter().chain(all).collect();
+    list.sort_by_key(|s| !is_playing(s));
+    Ok(list)
 }
+
+/// The first player that can name its song. Some tabs report sound without a title, and some apps do not
+/// answer at all. Players go blank between two songs, so a paused one only steps in once it is `quiet`.
+fn choose(sessions: &Sessions, quiet: bool) -> Result<Option<(Session, Now)>> {
+    for (i, s) in ranked(sessions)?.into_iter().enumerate() {
+        if i > 0 && !quiet && !is_playing(&s) {
+            break;
+        }
+        if let Ok(now) = read(&s) {
+            if !now.title.trim().is_empty() {
+                return Ok(Some((s, now)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The app whose song is on screen, so the buttons reach that one.
+static FOLLOWED: Mutex<String> = Mutex::new(String::new());
 
 fn now_ticks() -> i64 {
     let unix = SystemTime::now()
@@ -103,7 +138,7 @@ fn project(pos: i64, updated: i64, now: i64, end: i64, rate: f64, playing: bool)
 }
 
 fn read(s: &Session) -> Result<Now> {
-    let props = s.TryGetMediaPropertiesAsync()?.get()?;
+    let props = soon!(s.TryGetMediaPropertiesAsync()?)?;
     let info = s.GetPlaybackInfo()?;
     let time = s.GetTimelineProperties()?;
     let playing = info.PlaybackStatus()? == Status::Playing;
@@ -141,37 +176,45 @@ fn read(s: &Session) -> Result<Now> {
 }
 
 fn artwork(s: &Session) -> Result<Vec<u8>> {
-    let stream = s
-        .TryGetMediaPropertiesAsync()?
-        .get()?
-        .Thumbnail()?
-        .OpenReadAsync()?
-        .get()?;
+    let props = soon!(s.TryGetMediaPropertiesAsync()?)?;
+    let stream = soon!(props.Thumbnail()?.OpenReadAsync()?)?;
     let size = stream.Size()? as u32;
     let reader = DataReader::CreateDataReader(&stream)?;
-    let got = reader.LoadAsync(size)?.get()?;
+    let got = soon!(reader.LoadAsync(size)?)?;
     let mut bytes = vec![0; got as usize];
     reader.ReadBytes(&mut bytes)?;
     Ok(bytes)
 }
 
 pub fn follow(app: AppHandle) {
-    let mut sessions = None;
+    let connect = || -> Result<Sessions> { soon!(Sessions::RequestAsync()?) };
+    let (mut sessions, mut quiet, mut last) = (None, 0u32, String::new());
     for tick in 0u32.. {
-        if sessions.is_none() {
-            sessions = Sessions::RequestAsync().and_then(|r| r.get()).ok();
+        // Windows' media service can restart, which leaves the old connection dead for good. So ask for a
+        // new one whenever it fails, and every ten seconds while nothing is found.
+        if sessions.is_none() || quiet % 40 == 39 {
+            sessions = connect().ok();
         }
-        let session = sessions.as_ref().and_then(pick);
-        let mut now = session
-            .as_ref()
-            .and_then(|s| read(s).ok())
-            .unwrap_or_default();
+        let found = match sessions.as_ref().map(|s| choose(s, quiet > 8)) {
+            Some(Ok(found)) => found,
+            _ => {
+                sessions = None;
+                None
+            }
+        };
+        quiet = if found.is_some() { 0 } else { quiet + 1 };
+        let (session, mut now) = found.map_or((None, Now::default()), |(s, n)| (Some(s), n));
+        if session.is_some() {
+            FOLLOWED.lock().unwrap().clone_from(&now.app);
+        }
+        let fresh = last != now.title;
+        last.clone_from(&now.title);
 
         correct(&mut now, OWN.lock().unwrap().as_ref());
 
         let state = app.state::<Cover>();
         // Artwork often lands a moment after the title, so keep re-reading it once a second.
-        if tick % 4 == 0 {
+        if fresh || tick % 4 == 0 {
             let art = session.as_ref().and_then(|s| artwork(s).ok()).unwrap_or_default();
             let mut cover = state.0.lock().unwrap();
             if cover.1 != art {
@@ -193,8 +236,10 @@ pub fn cover(state: State<'_, Cover>) -> Response {
 #[tauri::command(async)]
 pub fn control(action: String, pos: Option<f64>) -> std::result::Result<bool, String> {
     let run = || -> Result<bool> {
-        let sessions = Sessions::RequestAsync()?.get()?;
-        let Some(s) = pick(&sessions) else {
+        let list = ranked(&soon!(Sessions::RequestAsync()?)?)?;
+        let app = FOLLOWED.lock().unwrap().clone();
+        let shown = list.iter().find(|s| s.SourceAppUserModelId().is_ok_and(|id| id.to_string() == app));
+        let Some(s) = shown.or(list.first()) else {
             return Ok(false);
         };
         match action.as_str() {
@@ -230,6 +275,20 @@ mod tests {
         let mut other = Now { title: "B".into(), pos: 5.0, ..Default::default() };
         correct(&mut other, Some(&own));
         assert_eq!(other.pos, 5.0);
+    }
+
+    /// What Windows reports on this PC right now: cargo test live -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs a player that is open"]
+    fn live() {
+        let sessions = Sessions::RequestAsync().unwrap().get().unwrap();
+        for s in ranked(&sessions).unwrap() {
+            let (start, now) = (Instant::now(), read(&s).unwrap_or_default());
+            let art = artwork(&s).map_or(0, |a| a.len());
+            println!("{} | {} | {} | playing {} | {:.0}/{:.0}s | art {art} bytes | {:?}", now.app, now.title, now.artist, now.playing, now.pos, now.dur, start.elapsed());
+        }
+        let chosen = choose(&sessions, true).unwrap().map(|(_, n)| n.title);
+        println!("follows: {chosen:?}");
     }
 
     #[test]

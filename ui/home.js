@@ -6,6 +6,7 @@ import { suggested, play } from './suggest.js';
 import { thumb, reveal } from './thumb.js';
 import { icon } from './deck.js';
 import { words, first } from './begin.js';
+import { history } from './prints.js';
 
 const $ = id => document.getElementById(id), home = $('home');
 const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text || '' });
@@ -43,7 +44,7 @@ flow.addEventListener('scroll', () => requestAnimationFrame(turn), { passive: tr
 const step = d => flow.scrollBy({ left: d * (flow.firstChild?.offsetWidth || 200) * 2, behavior: look.calm ? 'auto' : 'smooth' });
 icon($('flow-back'), 'back'); icon($('flow-on'), 'on'); $('flow-back').onclick = () => step(-1); $('flow-on').onclick = () => step(1);
 function front(name, items) {
-  section('flow', name, items, 'record', 44, 208);
+  section('flow', name, items, 'record', 40, 220);
   requestAnimationFrame(() => { const c = flow.children[Math.min(2, items.length >> 1)]; if (c) flow.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - flow.clientWidth / 2; turn(); });
 }
 
@@ -58,13 +59,20 @@ function greet() {
 }
 /** The row that offers whatever is not connected yet. */
 function join() {
-  const sp1 = !sp.spotify.user, dc = !localStorage.discordApp;
+  const sp1 = !sp.spotify.user, over = sp1 && sp.ended(), dc = !localStorage.discordApp;
   $('join').hidden = !sp1 && !dc; $('join-go').hidden = !sp1; $('join-dc').hidden = !dc;
-  $('join').querySelector('p').textContent = [sp1 && 'Connect Spotify and this page fills with your albums, playlists, top songs and queue.', dc && 'Connect Discord and friends see what you play.'].filter(Boolean).join(' ');
+  $('join').querySelector('p').textContent = [over ? 'Your Spotify sign-in has ended. Spotify asks for a new one every six months.' : sp1 && 'Halftone follows your music without an account. Connect Spotify to search, play and see your playlists here.', dc && 'Connect Discord and friends see what you play.'].filter(Boolean).join(' ');
 }
-function guest() {
-  join(); for (const id of ['shelves', 'repeat-list', 'upnext', 'artists']) $(id).hidden = true;
-  front(suggested.label || 'more like this', suggested.songs);
+let asked = 0, offered = '';
+async function guest() {
+  join(); for (const id of ['shelves', 'upnext', 'artists']) $(id).hidden = true;
+  const mine = ++asked; if (suggested.songs.length) front(suggested.label || 'more like this', suggested.songs); // none yet: the last ones stay until the new ones are here
+  const { latest, most } = await history().catch(() => ({ latest: [], most: [] })); // from this PC, so the page has something to offer even offline
+  if (mine !== asked || sp.spotify.user) return;
+  const list = most.map(s => s.title + s.artist).join(); if (list !== offered || $('repeat-list').hidden) { offered = list; section('repeat-list', 'on repeat this month', most, 'line', 24, 44); }
+  if (suggested.songs.length || !$('flow').hidden) return;
+  if (now.title) await new Promise(r => setTimeout(r, 5000)); // suggestions are probably on their way
+  if (mine === asked && !suggested.songs.length && !sp.spotify.user) front('played lately', latest);
 }
 export async function fill(force) {
   greet();
@@ -89,14 +97,30 @@ export async function fill(force) {
 /* The playing song has the top of the page; its cover is drawn behind by the stage and sinks away as you scroll. */
 const sink = () => { opts.sunk = first() ? -.5 : Math.min(1, home.scrollTop / 320); }; // the first start has the page to itself, so the picture hangs lower and brighter
 home.addEventListener('scroll', sink, { passive: true }); on('begin', sink);
-let sung = '';
-const top = () => { [$('onair').textContent, $('onair-by').textContent] = words() || [now.title, now.artist]; };
+let sung = '', titled = '';
+/** The title condenses out of dots, letter by letter. Joined scripts stay whole, word by word. */
+function write(text) {
+  if (text === titled) return; titled = text; let n = 0;
+  const el = $('onair'), joined = /[\u0590-\u08ff\u0900-\u109f\u1780-\u17ff]/; el.setAttribute('aria-label', text);
+  el.replaceChildren(...text.split(/(\s+)/).filter(Boolean).map(w => {
+    if (!w.trim()) return ' ';
+    const word = make('span'), bits = joined.test(w) ? [w] : Array.from(new Intl.Segmenter().segment(w), x => x.segment); word.ariaHidden = 'true';
+    word.append(...bits.map(b => { const i = make('i', '', b); i.style.setProperty('--n', Math.min(n++, 40)); return i; })); return word;
+  }));
+}
+const top = () => { const [name, by] = words() || [now.title, now.artist]; write(name); $('onair-by').textContent = by; };
 on('begin', top);
 on('now', () => {
   top();
   const l = lyrics.synced && lyrics.lines[activeLine(lyrics.lines, lyricTime())], text = l && lyricTime() < l.end + 2 ? l.text : '';
   if (text === sung) return; sung = text;
-  const el = $('onair-line'); el.textContent = text; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+  const el = $('onair-line'), span = l ? Math.min(l.end - l.t, .7 + text.length * .12) : 1; el.firstChild.textContent = text; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+  el.style.setProperty('--for', `${span}s`); el.style.setProperty('--gone', `${l ? Math.min(0, l.t - lyricTime()) : 0}s`); // fills as it is sung
+});
+/* The cover under the pointer leans toward it. */
+flow.addEventListener('pointermove', e => {
+  const b = e.target.closest?.('.record'), pic = b?.querySelector('canvas'); if (!pic || look.calm) return;
+  const r = b.getBoundingClientRect(); pic.style.setProperty('--rx', `${(.5 - (e.clientY - r.top) / r.height) * 16}deg`); pic.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - .5) * 18}deg`);
 });
 $('join-go').onclick = () => emit('connect-spotify'); $('join-dc').onclick = () => emit('connect-discord');
 on('spotify', () => { fetched = 0; home.scrollTop = 0; fill(true); });

@@ -26,7 +26,7 @@
 <p id="spoken" class="sr" aria-live="off"></p>
 <div id="song"><h1 id="title"></h1><p id="artist"></p></div>
 <main id="home">
-  <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"></p>
+  <div id="hero"><p id="hello"></p><h1 id="onair"></h1><p id="onair-by"></p><p id="onair-line" aria-hidden="true"><span></span></p>
     <div id="begin"><div id="choices" role="group" aria-label="Where do you listen?" hidden><button value="spotify"><b>Spotify</b><span>free or Premium</span></button><button value="youtube"><b>YouTube Music</b><span>opens in your browser</span></button><button value=""><b>Something else</b><span>any app or browser tab</span></button></div>
     <p id="begin-wait" role="status" hidden><i></i><i></i><i></i><span class="sr">Waiting for a song</span></p><p class="acts" id="begin-acts"></p></div></div>
   <p id="home-say" role="status"></p>
@@ -62,6 +62,7 @@
     <button id="toggle" aria-label="Play or pause"><canvas id="key" aria-hidden="true"></canvas></button>
     <button id="next" aria-label="Next track"></button>
     <button id="repeat" aria-label="Repeat"></button>
+    <button id="like" aria-label="Save to Liked Songs" hidden></button>
   </div>
   <div class="strip">
     <time id="elapsed">0:00</time>
@@ -75,13 +76,15 @@
   <div class="top"><h2 id="settings-name">Settings</h2><button id="settings-close" aria-label="Close settings"></button></div>
   <section><h3>Spotify</h3>
     <div class="row"><p id="sp-say" role="status"></p><button class="do" id="sp-go"></button></div>
-    <button type="button" id="sp-own">Use your own Spotify app</button>
+    <button type="button" id="sp-own">Use your own Spotify app instead</button>
     <form id="sp-setup" hidden>
-      <p>One-time setup, about two minutes. Spotify asks for a Premium account here.</p>
-      <ol><li><button type="button" data-open="https://developer.spotify.com/dashboard" data-say="sp-say">Open the Spotify dashboard</button>, create an app and tick Web API and Web Playback SDK.</li>
-      <li>Add this redirect URI: <code id="sp-uri"></code> <button type="button" id="sp-copy">Copy</button></li>
-      <li>Paste the app’s Client ID. It is not a password.</li></ol>
-      <div class="field"><input id="sp-id" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" spellcheck="false"><button class="do">Connect</button></div>
+      <p>Spotify wants everyone who connects to have their own free app entry. You make it once, in about two minutes. It needs Premium.</p>
+      <ol id="sp-steps">
+        <li><b>Open Spotify’s page</b><div><p>Log in there. The address you need next is copied for you.</p><button type="button" class="do" id="sp-open">Open the page</button></div></li>
+        <li><b>Create an app</b><div><p>Press Create app. Any name and description will do. Paste this under Redirect URIs and press Add:</p><p><code id="sp-uri"></code> <button type="button" id="sp-copy">Copy</button></p><p>Tick Web API and Web Playback SDK, then save.</p><button type="button" class="do" id="sp-made">I made it</button></div></li>
+        <li><b>Copy its Client ID</b><div><p>It is on the app’s page. Halftone picks it up when you copy it. It is not a password.</p><div class="field"><input id="sp-id" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" spellcheck="false"><button class="do">Connect</button></div></div></li>
+      </ol>
+      <button type="button" id="sp-shared">Did Halftone’s maker invite you? Use that sign-in</button>
     </form></section>
   <section><h3>Discord status</h3>
     <div class="row"><p id="dc-say" role="status"></p><button class="do" id="dc-go"></button></div>

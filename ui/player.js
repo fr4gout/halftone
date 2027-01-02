@@ -7,6 +7,7 @@ let player = null;
 function report(s) {
   const t = s?.track_window?.current_track, had = here.song; here.song = t?.name || '';
   hands.seek = t ? sec => player?.seek(Math.round(sec * 1000)) : null;
+  hands.prev = t ? () => player?.previousTrack() : null; // Spotify's own player, not Windows' media key, which often ignores "previous"
   hands.next = t && !s.track_window.next_tracks?.length && !/^spotify:(album|playlist|artist)/.test(s.context?.uri || '') ? () => emit('dry') : null;
   if (t || had) invoke('own', { title: here.song, pos: (s?.position || 0) / 1000, dur: (s?.duration || 0) / 1000, playing: !!s && !s.paused }).catch(() => {});
 }

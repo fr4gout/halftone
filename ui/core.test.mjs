@@ -33,12 +33,24 @@ assert.deepEqual(cleanTrack('Coldplay - Yellow (Official Video)', 'ColdplayVEVO'
 assert.deepEqual(cleanTrack('Yellow', 'Coldplay - Topic'), { artist: 'Coldplay', title: 'Yellow' });
 assert.deepEqual(cleanTrack('Heroes - 2017 Remaster', 'David Bowie'), { artist: 'David Bowie', title: 'Heroes' });
 assert.equal(cleanTrack('Anti-Hero', 'T').title, 'Anti-Hero');
+// Which recording it is must not be taken for the title, and a real "Artist - Title" still splits.
+for (const [name, by, app, artist, title] of [
+  ['Shallow - Radio Edit', 'Lady Gaga, Bradley Cooper', '', 'Lady Gaga, Bradley Cooper', 'Shallow'], ['Hotel California - Live On MTV, 1994', 'Eagles', 'chrome', 'Eagles', 'Hotel California'],
+  ['Sunflower - Spider-Man: Into the Spider-Verse', 'Post Malone', 'Spotify.exe', 'Post Malone', 'Sunflower'], ['Sunflower - Spider-Man', 'Post Malone', 'msedgewebview2.exe', 'Post Malone', 'Sunflower'], ['Oasis - Live Forever', 'Oasis', 'chrome', 'Oasis', 'Live Forever'],
+  ['Faded - Alan Walker', 'Alan Walker', 'chrome', 'Alan Walker', 'Faded'], ['Nirvana - Lithium', 'some channel', 'chrome', 'Nirvana', 'Lithium'],
+  ['Tum Hi Ho | Aashiqui 2 | Full Song', 'T-Series', 'chrome', 'T-Series', 'Tum Hi Ho'], ["BTS (방탄소년단) 'Dynamite' Official MV", 'HYBE LABELS', 'chrome', 'BTS', 'Dynamite'],
+  ['Kesariya (From "Brahmastra")', 'Pritam', 'Spotify.exe', 'Pritam', 'Kesariya'], ['(Official Video)', 'X', '', 'X', '(Official Video)'],
+]) assert.deepEqual(cleanTrack(name, by, app), { artist, title }, name);
 
 const hit = (trackName, duration, syncedLyrics) => ({ trackName, duration, syncedLyrics, plainLyrics: 'p' });
 assert.equal(bestMatch([hit('Yellow', 200, 's'), hit('Yellow', 268, 's')], 'yellow', 267).duration, 268);
 assert.equal(bestMatch([hit('Yellow', 267, null), hit('Yellow', 270, 's')], 'Yellow', 267).duration, 270);
 assert.equal(bestMatch([hit('Clocks', 267, 's')], 'Yellow', 267), undefined);
 
+const by = (artistName, duration) => ({ ...hit('Hello', duration, 's'), artistName });
+assert.equal(bestMatch([by('Lionel Richie', 250), by('Adele', 296)], 'Hello', 251, 'Adele').artistName, 'Adele'); // the right artist wins even at another length...
+assert.equal(bestMatch([by('Lionel Richie', 260)], 'Hello', 295, 'Adele'), undefined); // ...and another artist's song is not this one
+assert.equal(bestMatch([by('Lionel Richie', 295), by('Adele', 297)], 'Hello', 295, 'Adele, Somebody').artistName, 'Adele');
 const song = (trackName, artistName) => ({ trackName, artistName, artworkUrl100: 'https://x/100x100bb.jpg' });
 assert.equal(artMatch([song('Yellow', 'Cover Band'), song('Yellow (Live)', 'Coldplay')], 'Yellow', 'Coldplay'), 'https://x/600x600bb.jpg');
 assert.equal(artMatch([song('Yellow', 'Cover Band')], 'Yellow', 'Coldplay'), undefined);

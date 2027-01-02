@@ -5,12 +5,17 @@ import { SPOTIFY_ID } from './ids.js';
 const REDIRECT = 'http://127.0.0.1:8898/callback';
 const SCOPES = 'user-read-private user-read-playback-state user-modify-playback-state user-library-read user-library-modify playlist-read-private playlist-read-collaborative user-read-recently-played user-top-read streaming user-read-email';
 export const spotify = { user: null, redirect: REDIRECT, get clientId() { return localStorage.ownSpotify || SPOTIFY_ID; }, set clientId(v) { localStorage.ownSpotify = v; } }; // your own Spotify app wins over the shared one
+/** Set when Spotify itself ended the sign-in, which it does six months after you approved it. */
+export const ended = () => localStorage.spotifyEnded === '1';
 /** Halftone as a Spotify player: its device id ('' while it is not one), and the song it has loaded. See player.js. */
 export const here = { ready: false, ask: false, id: Promise.resolve(''), player: null, song: '', why: '', volume: +(globalThis.localStorage?.volume ?? 1) };
 let access = '', expires = 0, refreshing = null, asking = null;
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+const enc = s => new TextEncoder().encode(s);
+const DBRTS_CLIENT = '65b708073fc0480ea92a077233ca87bd'; // the Spotify desktop client its saved login is signed for
+let skipDbrts = false; // set when the user signs out, so the desktop login is not picked up again until they ask
 
 async function grant(body) {
   const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', body: new URLSearchParams({ client_id: spotify.clientId, ...body }) });
@@ -20,28 +25,63 @@ async function grant(body) {
   if (j.refresh_token) await invoke('token', { value: j.refresh_token });
 }
 
+/** A DPoP proof (ES256 JWT, RFC 9449) for the token request, signed with the desktop app's key. */
+async function dpopProof(keyPem, nonce) {
+  const b = keyPem.includes('BEGIN') ? keyPem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '') : keyPem.trim();
+  const key = await crypto.subtle.importKey('pkcs8', Uint8Array.from(atob(b), c => c.charCodeAt(0)), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const j = await crypto.subtle.exportKey('jwk', key); // x, y are the public coordinates, already base64url
+  const head = { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty: 'EC', crv: 'P-256', x: j.x, y: j.y } };
+  const claims = { jti: random(16), htm: 'POST', htu: 'https://accounts.spotify.com/api/token', iat: Math.floor(Date.now() / 1000), ...(nonce ? { nonce } : {}) };
+  const signed = b64(enc(JSON.stringify(head))) + '.' + b64(enc(JSON.stringify(claims)));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc(signed)); // WebCrypto returns raw r||s, which is what JWS wants
+  return signed + '.' + b64(new Uint8Array(sig));
+}
+/** Refreshes an access token from the Spotify desktop app's saved login (dbrts), bypassing the shared app's user cap.
+ *  Returns the username on success (access/expires are set here), or null when there is no saved login. */
+async function dbrtsToken() {
+  if (skipDbrts) return null;
+  const d = await invoke('spotify_dbrts').catch(() => null);
+  if (!d) return null;
+  let nonce = d.nonce || '';
+  for (let tries = 0; tries < 2; tries++) {
+    const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST',
+      headers: { DPoP: await dpopProof(d.key, nonce), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: d.refresh_token, client_id: DBRTS_CLIENT }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 400 && j.error === 'use_dpop_nonce') { const n = r.headers.get('dpop-nonce'); if (n && n !== nonce) { nonce = n; continue; } }
+    if (!r.ok) throw Object.assign(new Error(j.error_description || j.error || `Spotify refused the desktop sign-in (${r.status}).`), { code: j.error });
+    access = j.access_token; expires = Date.now() + ((j.expires_in || 3600) - 60) * 1000; spotify.scope = j.scope || spotify.scope || '';
+    return d.username || '';
+  }
+  throw new Error('Spotify needs a fresh DPoP nonce that Halftone could not read.');
+}
+
 export async function connect() {
+  skipDbrts = false;
   const verifier = random(48), state = random(12);
   const challenge = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
   const q = new URLSearchParams(await invoke('sign_in', { url: 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
     client_id: spotify.clientId, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: challenge }) }));
   if (q.get('state') !== state) throw new Error('The sign-in reply did not match. Try again.');
-  if (!q.get('code')) throw new Error('Spotify sign-in was cancelled.');
-  await grant({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: verifier });
+  if (!q.get('code')) throw new Error(q.get('error') === 'access_denied' ? 'Spotify sign-in was not approved.' : `Spotify sign-in did not work. (${q.get('error') || 'no answer'})`);
+  await grant({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: verifier }); delete localStorage.spotifyEnded;
   spotify.user = await api('/me'); emit('spotify');
 }
-export async function disconnect() { access = ''; expires = 0; spotify.user = null; await invoke('token', { value: '' }); emit('spotify'); }
+/** Stops waiting for the browser. */
+export const cancel = () => invoke('sign_cancel');
+export async function disconnect() { skipDbrts = true; access = ''; expires = 0; spotify.user = null; spotify.fromDesktop = false; await invoke('token', { value: '' }); emit('spotify'); }
 
-/** Picks up last time's sign-in, if there was one. */
+/** Picks up last time's sign-in, if there was one: your own Spotify app first, else the desktop app's login automatically. */
 export async function resume() {
-  if (spotify.clientId && await invoke('token')) { spotify.user = await api('/me'); emit('spotify'); }
+  if (spotify.clientId && await invoke('token')) { spotify.user = await api('/me'); emit('spotify'); return; }
+  try { const name = await dbrtsToken(); if (name !== null) { spotify.fromDesktop = true; spotify.user = await api('/me'); emit('spotify'); } } catch {}
 }
 
 async function renew() {
   const refresh_token = await invoke('token');
-  if (!refresh_token) throw new Error('Connect Spotify first.');
+  if (!refresh_token) { if (await dbrtsToken() !== null) { spotify.fromDesktop = true; return; } throw new Error('Connect Spotify first.'); }
   try { await grant({ grant_type: 'refresh_token', refresh_token }); }
-  catch (e) { if (e.code === 'invalid_grant') { await disconnect(); throw new Error('Your Spotify sign-in expired. Connect again.'); } throw e; }
+  catch (e) { if (e.code === 'invalid_grant') { localStorage.spotifyEnded = '1'; await disconnect(); throw new Error('Your Spotify sign-in has ended. Connect again.'); } throw e; }
 }
 
 export async function token() { if (Date.now() > expires) await (refreshing ??= renew().finally(() => { refreshing = null; })); return access; }
@@ -107,9 +147,19 @@ export async function play(items, at = 0) {
 export const level = async () => { const d = (await api('/me/player'))?.device; return d?.volume_percent == null || d.supports_volume === false ? null : d.volume_percent / 100; };
 export const setLevel = v => api('/me/player/volume?volume_percent=' + Math.round(v * 100), 'PUT');
 export const queue = async it => api('/me/player/queue?' + new URLSearchParams({ uri: it.uri, device_id: await device() }), 'POST');
+/** The Spotify track playing right now — the built-in player's, else the account's current playback. Null when none. */
+export async function playingTrack() {
+  const s = await here.player?.getCurrentState?.().catch(() => null);
+  if (s?.track_window?.current_track?.id) return s.track_window.current_track;
+  return (await api('/me/player/currently-playing'))?.item || null;
+}
+/** Whether a track id is in the user's Liked Songs. */
+export const isSaved = async id => (await api('/me/tracks/contains?ids=' + id))?.[0] ?? false;
+/** Add a track id to Liked Songs, or remove it. */
+export const setSaved = (id, on) => api('/me/tracks?ids=' + id, on ? 'PUT' : 'DELETE');
 export async function save() {
-  const t = (await api('/me/player/currently-playing'))?.item;
+  const t = await playingTrack();
   if (!t) throw new Error('Nothing is playing on Spotify.');
-  await api('/me/library?' + new URLSearchParams({ uris: t.uri }), 'PUT');
+  await setSaved(t.id, true);
   return t.name;
 }

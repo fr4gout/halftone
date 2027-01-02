@@ -31,7 +31,7 @@ export async function update() {
   let activity = null, sign = 'off', start = 0;
   if (discord.on && now.title && now.playing) {
     const t = lyricTime(), l = discord.lyrics && lyrics.synced && lyrics.lines[activeLine(lyrics.lines, t)], words = l && t < l.end + 2 ? l.text : '';
-    const c = cleanTrack(now.title, now.artist); start = Date.now() - clock() * 1000;
+    const c = cleanTrack(now.title, now.artist, now.app); start = Date.now() - clock() * 1000;
     activity = card({ ...c, from: appName(now.app), album: now.album, words, art, start, dur: now.dur }); sign = [c.title, c.artist, now.album, words, art, now.dur | 0].join('\n');
   }
   if (sign === sent && Math.abs(start - sentStart) < 2000) return;

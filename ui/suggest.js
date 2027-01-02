@@ -63,7 +63,7 @@ async function look(artist, tell) {
   if (names) pools.set(artist, pool); // a failed lookup gets another go with the next song
   return pool;
 }
-const singer = () => seed() || cleanTrack(now.title, now.artist).artist.split(/\s*(?:,|;|\bfeat\b|\bft\b)\s*/i)[0];
+const singer = () => seed() || cleanTrack(now.title, now.artist, now.app).artist.split(/\s*(?:,|;|\bfeat\b|\bft\b)\s*/i)[0];
 export async function refresh() {
   const mine = ++run, set = p => { if (mine !== run) return; Object.assign(suggested, { songs: p ? mix(p.songs, now.title, seen) : [], label: p?.label || '' }); emit('suggest'); };
   set(null);
