@@ -6,7 +6,7 @@ import { fft, accent, look, meter } from './core.js';
 const PAST = 64, RATE = 80, CROSS = .14; // moments kept, how many of them make a second, and the seconds a wave takes across
 
 const VS = `#version 300 es
-uniform sampler2D from, to, past; uniform vec2 size, grid, home; uniform float pitch, mixv, time, wave, lead, flow, pulse, calm, dim, side, talk; uniform int style; uniform vec3 tint; out vec3 col; out float lum;
+uniform sampler2D from, to, past; uniform vec2 size, grid, home; uniform float pitch, mixv, time, wave, lead, flow, pulse, calm, dim, side, talk, lit; uniform int style; uniform vec3 tint; out vec3 col; out float lum;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // Low, middle and high sounds, and the loudness, as they were when what is d away left the corner.
 vec4 heard(float d){ return texture(past, vec2((d * ${(RATE * CROSS).toFixed(1)} - lead + .5) / ${PAST}., .5)); }
@@ -15,6 +15,7 @@ void main(){
   // One picture becomes the next dot by dot.
   float k = smoothstep(0., 1., mixv * 1.7 - .7 * (h * .6 + uv.x * .4)), fly = 4. * k * (1. - k) * (1. - calm);
   vec3 c = mix(texture(from, uv).rgb, texture(to, uv).rgb, k); float l = dot(c, vec3(.3, .59, .11));
+  c = mix(c, tint * (l * 1.15 + .03), lit * .5); // in the light of the big cover
   vec2 to_ = (at - home) / size.x; float far = length(to_), live = 1. - calm; vec2 dir = to_ / max(.001, far);
   // The fronts bend a little, so they run like water and not like a drawn circle.
   float d = far + (sin(uv.x * 7. + flow * .6) + sin(uv.y * 9. - uv.x * 4. - flow * .45)) * .012;
@@ -42,7 +43,7 @@ void main(){ vec2 p = abs(gl_PointCoord - .5); float d = style == 2 ? max(p.x, p
 export function backdrop(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }), prog = gl.createProgram(), u = {};
   for (const [kind, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(prog, s); }
-  gl.linkProgram(prog); gl.useProgram(prog); for (const n of ['from', 'to', 'past', 'size', 'grid', 'home', 'pitch', 'mixv', 'time', 'wave', 'lead', 'flow', 'pulse', 'calm', 'dim', 'side', 'talk', 'style', 'tint']) u[n] = gl.getUniformLocation(prog, n);
+  gl.linkProgram(prog); gl.useProgram(prog); for (const n of ['from', 'to', 'past', 'size', 'grid', 'home', 'pitch', 'mixv', 'time', 'wave', 'lead', 'flow', 'pulse', 'calm', 'dim', 'side', 'talk', 'lit', 'style', 'tint']) u[n] = gl.getUniformLocation(prog, n);
   const tex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([5, 6, 7, 255])); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
   let from = tex(), to = tex(), source = null, mixv = 1, wave = 0, last = 0, low = 0, mid = 0, high = 0, flow = 0, lead = 0; const past = tex(), bytes = new Uint8Array(PAST * 4), drums = meter(), voice = meter(), cymbals = meter(), small = document.createElement('canvas');
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
@@ -53,8 +54,10 @@ export function backdrop(canvas) {
   return {
     set(picture) { [from, to] = [to, from]; source = picture; mixv = 0; if (canvas.width) load(); },
     ring() { wave = .001; },
-    /** home: where the music stands, in page pixels. talk: 0..1, how far the picture steps back there. */
-    draw(t, { home, side, talk, dim }) {
+    /** Whether a new picture or a ring is still on its way across. */
+    moving: () => mixv < 1 || wave > 0,
+    /** home: where the music stands, in page pixels. talk: 0..1, how far the picture steps back there. lit: 0..1, how much of the song's colour falls on it. */
+    draw(t, { home, side, talk, dim, lit = 0 }) {
       const dt = Math.min(.05, (t - last) / 1000), d = Math.min(2, devicePixelRatio), W = Math.round(canvas.clientWidth * d), H = Math.round(canvas.clientHeight * d); last = t; if (!W || !source) return;
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; load(); }
       const ease = (from, to, up, down) => from + (to - from) * (1 - Math.exp(-dt * (to > from ? up : down)));
@@ -65,7 +68,7 @@ export function backdrop(canvas) {
       const pitch = Math.max(5, W / 230), cols = Math.ceil(W / pitch) + 8, rows = Math.ceil(H / pitch) + 8; // four more on every side, so a wave never bares the edge
       for (const [i, x] of [from, to, past].entries()) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PAST, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes); gl.activeTexture(gl.TEXTURE1);
       gl.uniform1i(u.from, 0); gl.uniform1i(u.to, 1); gl.uniform1i(u.past, 2); gl.uniform2f(u.size, W, H); gl.uniform2f(u.grid, cols, rows); gl.uniform2f(u.home, home[0] * d, home[1] * d);
-      for (const [k, v] of Object.entries({ pitch, mixv, wave, lead, flow, pulse: low, dim, talk, time: t / 1000, side: side === 'left' ? 0 : 1, calm: look.calm ? 1 : 0 })) gl.uniform1f(u[k], v);
+      for (const [k, v] of Object.entries({ pitch, mixv, wave, lead, flow, pulse: low, dim, talk, lit, time: t / 1000, side: side === 'left' ? 0 : 1, calm: look.calm ? 1 : 0 })) gl.uniform1f(u[k], v);
       gl.uniform1i(u.style, { square: 2, ring: 3 }[look.dots] || 1); gl.uniform3fv(u.tint, accent);
       gl.viewport(0, 0, W, H); gl.clearColor(.0196, .0235, .0275, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.POINTS, 0, cols * rows);
     },

@@ -10,6 +10,7 @@ function dress() { bare = wall && localStorage.wallLook === 'cover'; LEFT = bare
 dress(); addEventListener('storage', dress);
 const small = Object.assign(document.createElement('canvas'), { width: N, height: N }).getContext('2d', { willReadFrequently: true });
 const loose = Float32Array.from({ length: N * N }, () => Math.random()), bars = new Float32Array(240);
+let awake = performance.now(), at = ''; // when something last moved
 let px = null, old = null, born = 0, shown = null, tall = 0, falling = false, bass = 0, last = performance.now(), tint = css(accent);
 
 const swap = (el, s) => { if (el.textContent === s) return; el.textContent = s; el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); };
@@ -19,13 +20,14 @@ on('now', () => {
   icon($('toggle'), now.playing ? 'pause' : 'play'); document.body.classList.toggle('faint', wall && !now.playing); document.body.classList.toggle('none', wall && !now.title);
 });
 on('cover', () => {
+  awake = performance.now();
   small.imageSmoothingQuality = 'high'; small.drawImage(cover, 0, 0, N, N); old = px; px = small.getImageData(0, 0, N, N).data; born = performance.now(); falling = false;
   tint = css(accent); document.documentElement.style.setProperty('--accent', tint);
 });
 let gone = 1;
-const show = on => { gone = on ? 0 : performance.now(); document.querySelector('main').classList.toggle('out', !on); if (on) { old = null; falling = true; born = performance.now(); } }; // the dots of the big cover rain in and build the small one
-const T = globalThis.__TAURI__; T?.event.listen(wall ? 'wall-keys' : 'widget', e => show(e.payload)); if (!T) globalThis.show = show; if (!T || wall) show(true);
-if (wall) T?.event.listen('wall-rest', e => { rest = e.payload; });
+const show = on => { awake = performance.now(); gone = on ? 0 : performance.now(); document.querySelector('main').classList.toggle('out', !on); if (on) { old = null; falling = true; born = performance.now(); } }; // the dots of the big cover rain in and build the small one
+const T = globalThis.__TAURI__; T?.event.listen(wall ? 'wall-keys' : 'widget', e => show(e.payload)); if (!T) globalThis.show = show; if (!T || wall) show(true); else invoke('widget_out').then(out => { if (out && gone === 1) show(true); }); // it may have been sent out before this page could listen
+if (wall) T?.event.listen('wall-rest', e => { rest = !!e.payload[Math.min(+localStorage.wallScreen || 0, e.payload.length - 1)]; });
 document.querySelector('.deck').onclick = e => { const a = e.target.closest('button')?.dataset.do; if (a) control(a); };
 for (const b of document.querySelectorAll('[data-do]')) if (b.id !== 'toggle') icon(b, b.dataset.do);
 icon($('open'), 'focus');
@@ -50,9 +52,12 @@ function picture(data, out, t, h, fall) {
   g.globalAlpha = 1;
 }
 
+for (const e of ['pointermove', 'pointerleave', 'focusin', 'focusout', 'keydown']) document.documentElement.addEventListener(e, () => { awake = performance.now(); });
 function frame(t) {
+  const spot = now.title + (clock() | 0) + localStorage.dots + innerWidth; if (now.playing || spot !== at || fft.some(v => v > .02)) { at = spot; awake = t; }
+  if (rest || (gone && t - gone > 400) || t - awake > 4000) return void setTimeout(() => requestAnimationFrame(frame), 250); // away, covered, or paused with nothing left to settle
   requestAnimationFrame(frame);
-  if (t - last < 22 || rest || (gone && t - gone > 400)) return; // half speed is plenty for a widget, and none while it is away
+  if (t - last < 22) return; // half speed is plenty for a widget, and none while it is away
   const dt = Math.min(.05, (t - last) / 1000), d = Math.min(2, devicePixelRatio), w = art.clientWidth, h = art.clientHeight, time = t / 1000; last = t;
   if (!w) return;
   if (art.width !== Math.round(w * d) || art.height !== Math.round(h * d)) { art.width = Math.round(w * d); art.height = Math.round(h * d); }

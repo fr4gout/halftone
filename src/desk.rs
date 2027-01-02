@@ -2,30 +2,33 @@
 //! Windows has no official way to do this. Everyone asks Progman, the desktop's window, for its
 //! wallpaper layer with an undocumented message and moves in. Since Windows 11 24H2 the icons and the
 //! wallpaper are both children of Progman; before that the wallpaper layer was a window of its own.
+//! One window covers all screens, and its page draws a picture for each: a window per screen would cost a browser process each.
 
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     time::{Duration, SystemTime},
 };
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::{
-    core::{w, Result, PCWSTR},
+    core::{w, Result, BOOL, PCWSTR, PWSTR},
     Win32::{
         Foundation::{COLORREF, E_FAIL, HWND, LPARAM, POINT, RECT, WPARAM},
-        Graphics::Gdi::{
-            GetMonitorInfoW, MapWindowPoints, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL,
-            MONITOR_DEFAULTTOPRIMARY,
+        Graphics::{
+            Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+            Gdi::{GetMonitorInfoW, MapWindowPoints, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL},
         },
+        System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED},
         UI::{
+            Shell::{DesktopWallpaper, IDesktopWallpaper, DWPOS_SPAN},
             WindowsAndMessaging::{
-                FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-                IsIconic, IsWindow, IsZoomed,
+                EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+                IsIconic, IsWindow, IsWindowVisible, IsZoomed,
                 SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos,
                 SystemParametersInfoW, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, LWA_ALPHA, SMTO_NORMAL,
                 SPI_GETDESKWALLPAPER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
                 WS_CHILD, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-                WS_EX_TOOLWINDOW, WS_POPUP,
+                WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -38,6 +41,8 @@ const WALL: &str = "wall";
 const KEYS: &str = "keys";
 /// Counts the times it was turned on and off; odd while it is on.
 static TURN: AtomicU32 = AtomicU32::new(0);
+/// Whether something covers it completely, on every screen.
+static REST: AtomicBool = AtomicBool::new(false);
 
 fn child(of: Option<HWND>, after: Option<HWND>, class: PCWSTR) -> Option<HWND> {
     // SAFETY: a plain lookup; windows that are gone give an error.
@@ -101,39 +106,102 @@ fn perch(win: HWND) -> Result<()> {
     Ok(())
 }
 
-/// Whether the window in front hides the wallpaper completely: maximized, or a full-screen app or game.
-/// The desktop fills the screen too and is in front once everything is minimized, so it never counts.
+/// A place on the screen: left, top, width and height.
+type Rect = (i32, i32, i32, i32);
+
+/// The screen that `win` hides completely: it is maximized there, or a full-screen app or game.
 /// (Windows' own answer, SHQueryUserNotificationState, takes a desktop without a taskbar for a full-screen app.)
-fn covered() -> bool {
+fn hides(win: HWND) -> Option<Rect> {
     // SAFETY: plain questions to Windows; a window that is gone answers no, and the buffers outlive their calls.
     unsafe {
-        let front = GetForegroundWindow();
-        let mut name = [0u16; 32];
-        let long = GetClassNameW(front, &mut name) as usize;
-        let name = String::from_utf16_lossy(&name[..long]);
-        if front.is_invalid() || matches!(name.as_str(), "Progman" | "WorkerW") || IsIconic(front).as_bool() {
-            return false;
+        if !IsWindowVisible(win).as_bool() || IsIconic(win).as_bool() {
+            return None;
         }
-        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
         let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let mut at = RECT::default();
-        if MonitorFromWindow(front, MONITOR_DEFAULTTONULL) != main
-            || !GetMonitorInfoW(main, &mut screen).as_bool()
-            || GetWindowRect(front, &mut at).is_err()
-        {
-            return false;
-        }
+        GetMonitorInfoW(MonitorFromWindow(win, MONITOR_DEFAULTTONULL), &mut screen).ok().ok()?;
+        GetWindowRect(win, &mut at).ok()?;
         let all = screen.rcMonitor;
-        IsZoomed(front).as_bool()
-            || (at.left <= all.left && at.top <= all.top && at.right >= all.right && at.bottom >= all.bottom)
+        let full = at.left <= all.left && at.top <= all.top && at.right >= all.right && at.bottom >= all.bottom;
+        // Overlays of recorders and graphics cards fill the screen too, but are see-through.
+        let glass = (WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP).0 as isize;
+        let full = full && (GetForegroundWindow() == win || GetWindowLongPtrW(win, GWL_EXSTYLE) & glass == 0);
+        if !full && !IsZoomed(win).as_bool() {
+            return None;
+        }
+        // The desktop fills the screen as well, and never counts.
+        let mut name = [0u16; 32];
+        let long = GetClassNameW(win, &mut name) as usize;
+        if matches!(String::from_utf16_lossy(&name[..long]).as_str(), "Progman" | "WorkerW") {
+            return None;
+        }
+        // Apps put to sleep, and windows on another virtual desktop, still say that they are visible.
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(win, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+        (cloaked == 0).then_some((all.left, all.top, all.right - all.left, all.bottom - all.top))
     }
 }
 
-/// The user's wallpaper: the file they picked, or Windows' own JPEG or PNG copy of it.
-fn picture(copy: bool) -> Option<PathBuf> {
-    if copy {
-        return Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
+/// For each screen, whether a window hides it completely.
+fn covered(screens: &[Rect]) -> Vec<bool> {
+    unsafe extern "system" fn each(win: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the list below, which outlives EnumWindows and is used by nobody else meanwhile.
+        unsafe { &mut *(found.0 as *mut Vec<Rect>) }.extend(hides(win));
+        true.into()
     }
+    let mut found: Vec<Rect> = Vec::new();
+    // SAFETY: as said above.
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
+    screens.iter().map(|s| found.contains(s)).collect()
+}
+
+fn themes(name: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes").join(name))
+}
+
+/// Text that Windows allocated for us.
+fn take(text: PWSTR) -> String {
+    // SAFETY: called only with fresh, zero-terminated strings from COM, which are ours to free.
+    unsafe {
+        let out = text.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(text.0 as _));
+        out
+    }
+}
+
+/// What the user has on each screen, and whether one picture runs across all of them.
+struct Papers {
+    /// The screen, the file the user picked, and Windows' own JPEG or PNG copy of it.
+    each: Vec<(Rect, PathBuf, Option<PathBuf>)>,
+    span: bool,
+}
+
+fn papers() -> Result<Papers> {
+    // SAFETY: COM calls on an object made right here, on a thread that has just joined COM (or already had).
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        let mut each = Vec::new();
+        for i in 0..desktop.GetMonitorDevicePathCount()? {
+            let id = windows::core::HSTRING::from(take(desktop.GetMonitorDevicePathAt(i)?));
+            // Screens that were unplugged are still listed, without a place.
+            let Ok(r) = desktop.GetMonitorRECT(&id) else { continue };
+            let path = desktop.GetWallpaper(&id).map(take).unwrap_or_default();
+            each.push(((r.left, r.top, r.right - r.left, r.bottom - r.top), PathBuf::from(path), i));
+        }
+        // With a picture of its own for each screen, Windows numbers the copies; the first keeps the plain name.
+        let several = each.iter().any(|e| e.1 != each[0].1);
+        let copy = |i| {
+            let own = themes(&format!("Transcoded_{i:03}")).filter(|p| several && p.exists());
+            own.or_else(|| themes("TranscodedWallpaper"))
+        };
+        let each = each.into_iter().map(|(at, path, i)| (at, path, copy(i))).collect();
+        Ok(Papers { each, span: desktop.GetPosition()? == DWPOS_SPAN })
+    }
+}
+
+/// The same picture on every screen, for when Windows does not answer in detail.
+fn picture() -> Option<PathBuf> {
     let mut path = [0u16; 260];
     // SAFETY: the buffer is as long as we say and outlives the call.
     unsafe {
@@ -144,26 +212,52 @@ fn picture(copy: bool) -> Option<PathBuf> {
     (end > 0).then(|| PathBuf::from(String::from_utf16_lossy(&path[..end])))
 }
 
-/// Changes whenever the wallpaper does, also when a new picture takes the old one's name.
-fn stamp() -> Option<(PathBuf, Option<SystemTime>)> {
-    let path = picture(false)?;
-    let when = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-    Some((path, when))
+fn file(at: Rect, copy: bool) -> Option<PathBuf> {
+    let found = papers().ok().and_then(|p| p.each.into_iter().find(|e| e.0 == at));
+    match (found, copy) {
+        (Some((_, path, _)), false) => Some(path),
+        (Some((_, _, path)), true) => path,
+        (None, false) => picture(),
+        (None, true) => themes("TranscodedWallpaper"),
+    }
 }
 
-/// The wallpaper's bytes for the page to draw; empty when the desktop is a plain colour.
+/// Changes whenever a wallpaper does, also when a new picture takes the old one's name.
+fn stamp(screens: &[Rect]) -> Vec<(Option<PathBuf>, Option<SystemTime>)> {
+    let when = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    screens.iter().map(|at| file(*at, false)).map(|p| (p.clone(), p.as_ref().and_then(when))).collect()
+}
+
+/// The bytes of one screen's wallpaper for the page to draw; empty when the desktop is a plain colour.
 #[tauri::command]
-pub async fn paper(copy: bool) -> tauri::ipc::Response {
-    tauri::ipc::Response::new(picture(copy).and_then(|p| std::fs::read(p).ok()).unwrap_or_default())
+pub async fn paper(app: AppHandle, screen: usize, copy: bool) -> tauri::ipc::Response {
+    let path = screens(&app).get(screen).and_then(|at| file(*at, copy));
+    tauri::ipc::Response::new(path.and_then(|p| std::fs::read(p).ok()).unwrap_or_default())
 }
 
-type Rect = (i32, i32, i32, i32);
+/// All screens, the main one first and the others from left to right.
+fn screens(app: &AppHandle) -> Vec<Rect> {
+    let place = |m: &tauri::Monitor| (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
+    let main = app.primary_monitor().ok().flatten().map(|m| place(&m));
+    let mut all: Vec<Rect> = app.available_monitors().unwrap_or_default().iter().map(place).collect();
+    all.sort_by_key(|at| (Some(*at) != main, *at));
+    all
+}
 
-// ponytail: the main screen only; one window per screen when someone asks
-fn screen(app: &AppHandle) -> Option<Rect> {
-    let m = app.primary_monitor().ok()??;
-    let (at, size) = (m.position(), m.size());
-    Some((at.x, at.y, size.width as i32, size.height as i32))
+/// The smallest place that holds them all.
+fn whole(screens: &[Rect]) -> Option<Rect> {
+    let (x, y) = (screens.iter().map(|s| s.0).min()?, screens.iter().map(|s| s.1).min()?);
+    let (right, low) = (screens.iter().map(|s| s.0 + s.2).max()?, screens.iter().map(|s| s.1 + s.3).max()?);
+    Some((x, y, right - x, low - y))
+}
+
+/// For the page: each screen's place in the window, and whether one picture runs across all of them.
+#[tauri::command]
+pub async fn wall_screens(app: AppHandle) -> (Vec<Rect>, bool) {
+    let mut all = screens(&app);
+    let from = whole(&all).unwrap_or_default();
+    all.iter_mut().for_each(|s| (s.0, s.1) = (s.0 - from.0, s.1 - from.1));
+    (all, papers().is_ok_and(|p| p.span))
 }
 
 // Tauri's own copy of the windows crate is a different version, hence the new HWND.
@@ -210,27 +304,32 @@ fn alive(app: &AppHandle) -> bool {
 }
 
 /// Looks after the wallpaper until it is turned off.
-fn watch(app: AppHandle, turn: u32, mut at: Rect) {
-    let (mut paper, mut rest) = (stamp(), false);
+fn watch(app: AppHandle, turn: u32, mut at: Vec<Rect>) {
+    let (mut paper, mut rest) = (stamp(&at), vec![false; at.len()]);
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if TURN.load(Ordering::Relaxed) != turn {
             return;
         }
-        let Some(now) = screen(&app) else { continue };
+        let now = screens(&app);
+        let Some(all) = whole(&now) else { continue };
         if now != at || !alive(&app) {
-            // The screen changed or Explorer restarted; a desktop that is not back yet gets another try.
+            // The screens changed or Explorer restarted; a desktop that is not back yet gets another try.
             clear(&app);
-            if build(&app, now).is_ok() {
-                (at, rest) = (now, false);
+            if build(&app, all).is_ok() {
+                (rest, paper) = (vec![false; now.len()], stamp(&now));
+                at = now;
+                REST.store(false, Ordering::Relaxed);
             }
             continue;
         }
-        if covered() != rest {
-            rest = !rest;
-            let _ = app.emit("wall-rest", rest);
+        let hidden = covered(&at);
+        if hidden != rest {
+            REST.store(hidden.iter().all(|h| *h), Ordering::Relaxed);
+            let _ = app.emit("wall-rest", &hidden);
+            rest = hidden;
         }
-        let fresh = stamp();
+        let fresh = stamp(&at);
         if fresh != paper {
             paper = fresh;
             let _ = app.emit("wall-paper", ());
@@ -243,6 +342,11 @@ pub fn on() -> bool {
     TURN.load(Ordering::Relaxed) % 2 == 1
 }
 
+/// Whether it is on and can be seen.
+pub fn seen() -> bool {
+    on() && !REST.load(Ordering::Relaxed)
+}
+
 /// Turns the wallpaper on or off. Async, because making a window from a plain command locks up on Windows.
 #[tauri::command]
 pub async fn wallpaper(app: AppHandle, on: bool) -> std::result::Result<String, String> {
@@ -251,8 +355,22 @@ pub async fn wallpaper(app: AppHandle, on: bool) -> std::result::Result<String, 
     }
     let mut found = "";
     if on {
-        let at = screen(&app).ok_or("no screen found")?;
-        found = build(&app, at)?;
+        // Right after signing in, the desktop may still be on its way.
+        let mut tries = if crate::startup::by_windows() { 30 } else { 1 };
+        let at = loop {
+            tries -= 1;
+            let at = screens(&app);
+            match whole(&at).ok_or("no screen found".into()).and_then(|all| build(&app, all)) {
+                Ok(way) => found = way,
+                Err(e) if tries == 0 => return Err(e),
+                Err(_) => {
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+            }
+            break at;
+        };
+        REST.store(false, Ordering::Relaxed);
         let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
         let app = app.clone();
         std::thread::spawn(move || watch(app, turn, at));
@@ -267,7 +385,7 @@ pub async fn wallpaper(app: AppHandle, on: bool) -> std::result::Result<String, 
 /// Puts the buttons where the wallpaper's page has left room for them, in screen pixels from its corner.
 #[tauri::command]
 pub async fn wall_keys(app: AppHandle, x: i32, y: i32, wide: u32, high: u32) -> std::result::Result<(), String> {
-    let (Some(keys), Some(at)) = (app.get_webview_window(KEYS), screen(&app)) else { return Ok(()) };
+    let (Some(keys), Some(at)) = (app.get_webview_window(KEYS), whole(&screens(&app))) else { return Ok(()) };
     let words = |e: tauri::Error| e.to_string();
     if keys.is_visible().map_err(words)? {
         let _ = app.emit("wall-keys", false);
@@ -281,4 +399,26 @@ pub async fn wall_keys(app: AppHandle, x: i32, y: i32, wide: u32, high: u32) -> 
     perch(hwnd).map_err(|e| e.to_string())?; // showing it writes the window's styles afresh
     let _ = app.emit("wall-keys", true);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_place_holds_all_screens() {
+        assert_eq!(whole(&[(0, 0, 1920, 1080), (-1280, 200, 1280, 1024)]), Some((-1280, 0, 3200, 1224)));
+        assert_eq!(whole(&[]), None);
+    }
+
+    /// Every screen has a place, and its wallpaper's file is really there.
+    #[test]
+    fn windows_answers() {
+        let found = papers().unwrap();
+        assert!(!found.each.is_empty());
+        for (at, path, copy) in &found.each {
+            println!("{at:?} {} copy {copy:?}", path.display());
+            assert!(at.2 > 0 && (path.as_os_str().is_empty() || path.exists()));
+        }
+    }
 }

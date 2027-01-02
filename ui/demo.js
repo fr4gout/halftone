@@ -43,7 +43,8 @@ function paint(kind) {
 }
 export function invoke(cmd, a = {}) {
   if (cmd === 'cover') return Promise.resolve(quiet ? null : songs[i][3] ? paint(songs[i][3]) : null);
-  if (cmd === 'paper') return Promise.resolve(land());
+  if (cmd === 'paper') { const c = land(); if (a.screen) { const g = c.getContext('2d'); g.globalCompositeOperation = 'hue'; g.fillStyle = '#2a9a8a'; g.fillRect(0, 0, 1920, 1080); } return Promise.resolve(c); }
+  if (cmd === 'wall_screens') { const n = +(new URLSearchParams(location.search).get('screens') || 1), d = devicePixelRatio, w = innerWidth * d / n; return Promise.resolve([Array.from({ length: n }, (_, i) => [i * w, 0, w, innerHeight * d]), false]); }
   if (cmd === 'sign_in' && window.__hang) return new Promise((_, no) => { window.__drop = () => no('cancelled'); }); // a browser tab that was closed
   if (cmd === 'sign_cancel') { window.__drop?.(); return Promise.resolve(); }
   if (cmd === 'sign_in') return Promise.resolve('code=demo&state=' + new URL(a.url).searchParams.get('state'));

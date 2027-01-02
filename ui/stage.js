@@ -237,7 +237,7 @@ function program(vs, fs) {
 const parallel = gl.getExtension('KHR_parallel_shader_compile');
 let built = false, warmFrames = 0, fence, warmed;
 /** Settles once the first pictures are on screen, so nothing else animates into the start-up hitch. */
-export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); });
+export const warm = new Promise(r => { warmed = r; setTimeout(r, 5000); document.addEventListener('visibilitychange', () => document.hidden && r()); }); // started minimized: there is no first picture to wait for
 function build() {
   const all = [wall, line, loose, dust, sea, blur, final];
   if (parallel && !all.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR))) return false;
@@ -290,6 +290,8 @@ function buffers(W, H) {
     return { tex, fb, w, h };
   });
 }
+/** Gives the big buffers back while nobody looks. The next draw makes them anew. */
+export function release() { if (!frames.length) return; for (const f of frames) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); } frames = []; canvas.width = canvas.height = 1; }
 function finish(time, W, H, split) {
   gl.disable(gl.BLEND); gl.useProgram(blur.p); gl.uniform1i(blur.u.src, 0);
   const pass = (from, to, cut) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); bind(0, from.tex); gl.uniform2f(blur.u.texel, 1 / from.w, 1 / from.h); gl.uniform1f(blur.u.cut, cut); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -441,7 +443,7 @@ function shot(aspect, t) {
     if (v === 'cover') return { at: [-3, .3, 0], d: fit(6.2, 7.6) };
     return { at: [-.4, -.1, .5], d: fit(5.7, 6) };
   }
-  if (opts.desk) return { at: [v === 'cover' ? -3 : .15, -.62, .2], d: fit(v === 'cover' ? 7 : 13.4, 7.6) }; // the wallpaper: higher up, the buttons stand under the cover
+  if (opts.desk) return { at: [v === 'cover' ? -3 : .45, -.56, .2], d: fit(v === 'cover' ? 7 : 15.9, 9.05) }; // the wallpaper: the cover with its buttons below and the words beside it stand in the middle as one
   if (v === 'cover') return { at: [-3, -.1, .2], d: fit(7, 6.6) };
   if (v === 'lyrics') return { at: [3, .1, .5], d: fit(7.4, 5.2), swing: -.16 };
   if (opts.zen) return { at: [.15, .15, .2], d: fit(12.3, 6) };
@@ -511,7 +513,7 @@ export function draw(t = performance.now()) {
   gl.drawArrays(gl.POINTS, 0, 420);
 
   /* the sea under it, at home only */
-  water += ((shownView() === 'home' && !narrow ? Math.max(0, 1 - Math.max(0, opts.sunk) * 1.9) * (opts.leaving ? 0 : 1) * (now.playing || !now.title ? 1 : .6) : 0) - water) * ease(dt, 2.6);
+  water += ((shownView() === 'home' && !narrow ? Math.max(.3, 1 - Math.max(0, opts.sunk) * 1.2) * (opts.leaving ? 0 : 1) * (now.playing || !now.title ? 1 : .6) : 0) - water) * ease(dt, 2.6);
   if (water > .01) {
     gl.useProgram(sea.p); gl.uniformMatrix4fv(sea.u.mvp, false, vp); bind(0, art[0]); bind(1, art[1]); gl.uniform1i(sea.u.from, 0); gl.uniform1i(sea.u.to, 1); gl.uniform1i(sea.u.spec, 2);
     gl.uniform3fv(sea.u.eye, cam.eye); gl.uniform3fv(sea.u.tint, accent); gl.uniform1f(sea.u.mixv, artMix); gl.uniform1f(sea.u.time, still ? 0 : time); gl.uniform1f(sea.u.unit, unit); gl.uniform1f(sea.u.bass, still ? 0 : bass); gl.uniform1f(sea.u.show, water); gl.uniform1f(sea.u.still, still);

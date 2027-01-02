@@ -60,7 +60,7 @@ export function meter(canvas) {
   g.globalAlpha = 1;
 }
 
-/* Seek line: one fine row of dots. Loudness is kept where it was heard, as a faint second row. */
+/* Seek line: one fine row of dots. What has been heard stands as the shape of its loudness, as high as there is room, and the dots rise to the pointer. */
 export const heard = new Float32Array(720);
 let loud = 0, usual = .4;
 export function listen(dt) {
@@ -71,13 +71,13 @@ export function listen(dt) {
   const i = Math.min(719, clock() / now.dur * 720 | 0); heard[i] = Math.max(heard[i] * .97, Math.min(1, .42 + (loud / Math.max(.08, usual) - 1) * 1.1));
 }
 export function line(canvas, t, over) {
-  const [g, w, h] = sharp(canvas), step = 4, cols = Math.floor(w / step), mid = h / 2, x0 = now.dur ? Math.min(1, t / now.dur) * w : 0, tint = css(accent);
+  const [g, w, h] = sharp(canvas), step = 4, cols = Math.floor(w / step), mid = h / 2, rows = Math.min(4, (mid - 1) / step | 0), x0 = now.dur ? Math.min(1, t / now.dur) * w : 0, tint = css(accent);
   for (let c = 0; c < cols; c++) {
     const x = c * step + 2, past = x <= x0, near = Math.max(0, 1 - Math.abs(x - x0) / 26), v = heard[Math.floor(c / cols * 720)];
     g.fillStyle = past ? tint : over >= 0 && x <= over ? '#aab2b0' : '#56605f';
     dot(g, x, mid, past ? 1.15 : .8);
-    const lift = Math.max(past ? (v - .45) * 1.6 : 0, near * loud * 1.2);
-    if (lift > .05) { g.globalAlpha = Math.min(.8, lift); dot(g, x, mid - step, .85); dot(g, x, mid + step, .85); g.globalAlpha = 1; }
+    const tall = Math.max(past ? Math.max(0, v - .3) * 5.2 : 0, near * loud * 4.5, over >= 0 ? Math.max(0, 1 - Math.abs(x - over) / 22) * 1.6 : 0);
+    for (let r = 1; r <= rows; r++) { const a = Math.min(1, tall * rows / 4 - r + 1); if (a <= .05) break; g.globalAlpha = a * (1 - r * .13); dot(g, x, mid - step * r, 1.05); dot(g, x, mid + step * r, 1.05); } g.globalAlpha = 1;
   }
   if (now.dur) { g.fillStyle = '#fff8ee'; g.shadowColor = tint; g.shadowBlur = 10; dot(g, Math.max(3, Math.min(w - 3, x0)), mid, 2.8); g.shadowBlur = 0; }
 }

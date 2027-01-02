@@ -20,18 +20,28 @@ radio('body', look.shape, v => { localStorage.shape = v; relook(); });
 radio('dots', look.dots, v => { localStorage.dots = v; relook(); });
 const playIn = () => radio('playin', localStorage.playIn || '', v => { localStorage.playIn = v; }); playIn(); on('begin', playIn);
 const widget = () => invoke('window', { action: 'widget-' + (localStorage.widget || 'desktop') });
-radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); widget();
-const boot = async set => { try { $('boot').checked = !!await invoke('startup', { set }); } catch { $('boot').checked = false; $('boot').disabled = true; } }; // Windows keeps this one
-boot(null); $('boot').onchange = e => boot(e.target.checked);
+radio('widget', localStorage.widget || 'desktop', v => { localStorage.widget = v; widget(); }); if (localStorage.wall !== '1') widget(); // with the wallpaper on, there is no widget to load
+/* What starts with Windows: all of Halftone ("quiet"), only the wallpaper ("wall") or nothing. Windows keeps this one. */
+let starts = '';
+const boot = async set => {
+  try { starts = await invoke('startup', { set }) || ''; $('boot').disabled = false; } catch { starts = ''; $('boot').disabled = true; }
+  $('boot').checked = starts === 'quiet'; $('wall-boot').checked = !!starts; $('wall-boot').disabled = $('boot').disabled || starts === 'quiet'; // Halftone brings its wallpaper along
+};
+boot(null); $('boot').onchange = e => boot(e.target.checked ? 'quiet' : localStorage.wall === '1' ? 'wall' : ''); $('wall-boot').onchange = e => boot(e.target.checked ? 'wall' : '');
 const paintWall = () => { $('wall-more').hidden = !$('wall-on').checked; $('wall-sides').hidden = localStorage.wallLook === 'cover'; };
 const desk = on => attempt('wall-say', on ? 'Starting…' : 'Stopping…', async () => {
-  try { await invoke('wallpaper', { on }); say('wall-say', on ? 'On. It rests while a full-screen app or game is open.' : 'Off. Your own wallpaper is back.'); } catch (e) { $('wall-on').checked = false; delete localStorage.wall; paintWall(); throw e; }
+  try { await invoke('wallpaper', { on }); say('wall-say', on ? 'On, also when you close Halftone. It rests behind full-screen apps and games.' : 'Off. Your own wallpaper is back.'); } catch (e) { $('wall-on').checked = false; delete localStorage.wall; paintWall(); throw e; }
 });
 radio('wall-look', localStorage.wallLook || 'paper', v => { localStorage.wallLook = v; paintWall(); });
 radio('wall-side', localStorage.wallSide || 'right', v => { localStorage.wallSide = v; });
+Promise.resolve(invoke('wall_screens')).then(got => {
+  const n = got?.[0].length || 1, names = ['main screen', 'second screen', 'third screen', 'fourth screen']; $('wall-screens').hidden = n < 2;
+  $('wall-screens').querySelector('.pick').append(...names.slice(0, n).map((name, i) => { const l = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'wall-screen', value: i }); l.append(r, name); return l; }));
+  radio('wall-screen', String(Math.min(+localStorage.wallScreen || 0, n - 1)), v => { localStorage.wallScreen = v; });
+}).catch(() => {});
 $('wall-words').checked = localStorage.wallWords !== '0'; $('wall-words').onchange = e => { localStorage.wallWords = e.target.checked ? '1' : '0'; };
-$('wall-on').checked = localStorage.wall === '1'; if (localStorage.wall === '1') warm.then(() => desk(true));
-$('wall-on').onchange = e => { e.target.checked ? localStorage.wall = '1' : delete localStorage.wall; paintWall(); desk(e.target.checked); }; paintWall();
+$('wall-on').checked = localStorage.wall === '1'; if (localStorage.wall === '1') warm.then(() => desk(true)).then(widget);
+$('wall-on').onchange = e => { e.target.checked ? localStorage.wall = '1' : delete localStorage.wall; paintWall(); desk(e.target.checked); if (starts !== 'quiet') boot(e.target.checked ? 'wall' : ''); }; paintWall();
 $('suggest-on').checked = localStorage.suggest !== '0';
 $('suggest-on').onchange = e => { localStorage.suggest = e.target.checked ? '1' : '0'; resuggest(); };
 
@@ -46,7 +56,7 @@ function paint() {
   const u = sp.spotify.user;
   timing();
   guide(0); $('sp-own').hidden = !!u || waiting; $('sp-go').textContent = u ? 'Disconnect' : waiting ? 'Cancel' : 'Connect';
-  say('sp-say', waiting ? WAIT : !u && sp.ended() ? 'Your Spotify sign-in has ended. Spotify asks for a new one every six months, so connect again.' : u ? `Connected as ${u.display_name || u.id}. ${sp.here.ready ? 'Music plays right here in Halftone.' : sp.here.why || 'Music plays through the Spotify app.'}` : 'Halftone already follows your music without this. Connect to search, play and see your playlists here.');
+  say('sp-say', waiting ? WAIT : !u && sp.ended() ? 'Your Spotify sign-in has ended. Spotify asks for a new one every six months, so connect again.' : u ? `Connected as ${u.display_name || u.id}. ${sp.here.ready || sp.here.start ? 'Music plays right here in Halftone.' : sp.here.why || 'Music plays through the Spotify app.'}` : 'Halftone already follows your music without this. Connect to search, play and see your playlists here.');
   $('dc-setup').hidden = true; paintDiscord();
 }
 function paintDiscord() {

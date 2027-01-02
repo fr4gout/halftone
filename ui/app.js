@@ -1,5 +1,5 @@
 import { hands, now, cover, lyrics, accent, css, on, clock, control, invoke, appName, nudge, setNudge, activeLine, lyricTime, start, loop, look } from './core.js';
-import { draw, setView, lineAt, VIEWS, titleOnStage, coverBox, opts, shownView } from './stage.js';
+import { draw, setView, lineAt, VIEWS, titleOnStage, coverBox, opts, shownView, release } from './stage.js';
 import { icon, playKey, ripple, meter, line, listen, heard } from './deck.js';
 import { openSearch, searching } from './search.js';
 import { openSettings } from './settings.js';
@@ -24,7 +24,7 @@ const TABS = [...ALL, 'focus'];
 let back = 'both';
 /** 'focus' is cover and lyrics alone, full screen; leaving it returns to the view before. */
 function show(v) {
-  const zen = v === 'focus', was = view === 'focus';
+  const zen = v === 'focus', was = view === 'focus'; if (v !== view && !(PAGES.includes(v) && PAGES.includes(view))) cut();
   if (zen && !was) back = view; else if (!zen) localStorage.view = v;
   view = v; opts.zen = zen; setView(zen ? 'both' : v === 'prints' ? 'home' : v); opts.sunk = v === 'prints' ? 1 : first() ? -.5 : Math.min(1, $('home').scrollTop / 320);
   document.body.classList.toggle('zen', zen); document.body.classList.toggle('at-home', PAGES.includes(v)); document.body.classList.toggle('at-prints', v === 'prints');
@@ -33,6 +33,8 @@ function show(v) {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v);
   document.querySelector('nav').style.setProperty('--at', TABS.indexOf(v));
 }
+/** The controls stand elsewhere in the next view, so they go at once and come back in their new place, instead of fading out in the wrong one. */
+function cut() { const deck = $('deck'); leaveAt = 0; cutAt = performance.now(); document.body.classList.add('cut'); document.body.classList.remove('open', 'docked'); void deck.offsetWidth; requestAnimationFrame(() => document.body.classList.remove('cut')); }
 addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && view === 'focus') show(back); });
 queueMicrotask(() => show(view));
 
@@ -73,18 +75,18 @@ function controls(time) {
 }
 
 /* The controls live on the cover. With no cover in shot they rise from the bottom edge instead. */
-let px = -1, py = -1, movedAt = 0, leaveAt = 0;
+let px = -1, py = -1, movedAt = 0, leaveAt = 0, cutAt = -1e9;
 addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; movedAt = performance.now(); });
 document.documentElement.addEventListener('pointerleave', () => { px = py = -1; });
 function hover(t) {
   if (PAGES.includes(view)) { // the controls stay put along the bottom here
-    document.body.classList.toggle('open', !!now.title); document.body.classList.remove('docked', 'asleep'); opts.veil = false; document.body.dataset.shown = 'home'; return;
+    document.body.classList.toggle('open', !!now.title && !document.body.classList.contains('cut')); document.body.classList.remove('docked', 'asleep'); opts.veil = false; document.body.dataset.shown = 'home'; return;
   }
   const b = coverBox, deck = $('deck'), cl = document.body.classList, was = cl.contains('open'), asleep = t - movedAt > 2600 && !dragging;
-  const inside = b ? px > b.l && px < b.r && py > b.t && py < b.b : py > innerHeight - (was ? 270 : 110);
+  const inside = py < 56 || t - cutAt < 700 ? false : b ? px > b.l && px < b.r && py > b.t && py < b.b : py > innerHeight - (was ? 270 : 110);
   const want = !!now.title && !isOpen() && (dragging || deck.matches(':hover') || (inside && !asleep));
   if (want) leaveAt = t + 350;
-  const open = want || (was && t < leaveAt);
+  const open = want || (was && t < leaveAt); // not from the top bar, nor while the cover is only passing by on its way to its place
   // Held still while open, so nothing moves under the pointer.
   if (!was) {
     const w = deck.offsetWidth, h = deck.offsetHeight, x = b ? (b.l + b.r) / 2 - w / 2 : innerWidth / 2 - w / 2, y = b ? b.b - h - (b.b - b.t) * .03 : innerHeight - h - 18;
@@ -167,14 +169,18 @@ $('toggle').onclick = () => control('toggle'); $('prev').onclick = () => control
 /* Like: save the playing Spotify song to Liked Songs. Only shown when Spotify is the source, so it never likes the wrong track. */
 const likeBtn = $('like'); icon(likeBtn, 'heart'); let likeId = null, likeBusy = false, likeSeq = 0;
 function showLike(on) { likeBtn.setAttribute('aria-pressed', !!on); const t = on ? 'Remove from Liked Songs' : 'Save to Liked Songs'; likeBtn.setAttribute('aria-label', t); likeBtn.title = t; }
+/** Spotify hears of a new song a moment after Windows does, so it is asked again until it names the one on screen. */
 async function refreshLike() {
-  const mine = ++likeSeq;
-  if (!spotify.user || !now.title || appName(now.app) !== 'Spotify') { likeBtn.hidden = true; likeId = null; return; }
-  try {
-    const track = await playingTrack(); if (mine !== likeSeq) return;
-    likeId = track?.id || null; likeBtn.hidden = !likeId; if (!likeId) return;
-    const on = await isSaved(likeId); if (mine !== likeSeq) return; showLike(on);
-  } catch { likeBtn.hidden = true; likeId = null; }
+  const mine = ++likeSeq, title = now.title, live = () => mine === likeSeq; likeId = null; likeBtn.disabled = true;
+  likeBtn.hidden = !spotify.user || !title || appName(now.app) !== 'Spotify'; if (likeBtn.hidden) return; showLike(false);
+  for (const wait of [300, 1200, 2500, 5000, 10000]) {
+    await new Promise(r => setTimeout(r, wait)); if (!live()) return;
+    try {
+      const track = await playingTrack(); if (!live()) return; if (track?.name !== title) continue;
+      const on = await isSaved(track.id); if (!live()) return;
+      showLike(on); likeId = track.id; likeBtn.disabled = false; return;
+    } catch { /* offline or too many requests: once more, a little later */ }
+  }
 }
 likeBtn.onclick = async () => {
   if (likeBusy || !likeId) return; likeBusy = true;
@@ -223,6 +229,7 @@ async function minimize() {
 let down = false;
 globalThis.__TAURI__?.event.listen('away', e => { down = e.payload; if (down && flies()) { leave(true); opts.leave = 1; } if (!down) leave(false); });
 
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
 let drawn = 0;
 function frame(t) {
   requestAnimationFrame(frame);

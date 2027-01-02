@@ -7,8 +7,8 @@ const SCOPES = 'user-read-private user-read-playback-state user-modify-playback-
 export const spotify = { user: null, redirect: REDIRECT, get clientId() { return localStorage.ownSpotify || SPOTIFY_ID; }, set clientId(v) { localStorage.ownSpotify = v; } }; // your own Spotify app wins over the shared one
 /** Set when Spotify itself ended the sign-in, which it does six months after you approved it. */
 export const ended = () => localStorage.spotifyEnded === '1';
-/** Halftone as a Spotify player: its device id ('' while it is not one), and the song it has loaded. See player.js. */
-export const here = { ready: false, ask: false, id: Promise.resolve(''), player: null, song: '', why: '', volume: +(globalThis.localStorage?.volume ?? 1) };
+/** Halftone as a Spotify player: its device id ('' while it is not one), what starts it while it waits to be needed, and the song it has loaded. See player.js. */
+export const here = { ready: false, start: null, ask: false, id: Promise.resolve(''), player: null, song: '', why: '', volume: +(globalThis.localStorage?.volume ?? 1) };
 let access = '', expires = 0, refreshing = null, asking = null;
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -113,7 +113,7 @@ export const topArtists = async () => (await api('/me/top/artists?time_range=med
 export const upNext = async () => ((await api('/me/player/queue'))?.queue || []).filter(t => t.type !== 'episode').map(song);
 
 async function device() {
-  const own = await here.id; if (own) return own;
+  here.start?.(); const own = await here.id; if (own) return own;
   const pick = async () => { const d = (await api('/me/player/devices')).devices.filter(d => d.id && !d.is_restricted); return d.find(x => x.is_active) || d.find(x => x.type.toLowerCase() === 'computer') || d[0]; };
   let d = await pick();
   if (!d) { // Spotify is closed: open it and wait for it to report in

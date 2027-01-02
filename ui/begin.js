@@ -26,12 +26,12 @@ function acts() {
   const go = id => button(`Open ${APPS[id].name}`, () => choose(id), true), again = text => button(text, () => to('ask'));
   if (step === 'ask') return [button(first() ? 'Look around first' : 'Never mind', () => to('idle'))];
   if (step === 'wait') return [...lost ? [button(`Open ${app().name} in the browser`, () => choose(localStorage.playIn, true), true)] : [], again('Choose again')];
-  if (now.title || (sp.spotify.user && sp.here.ready)) return []; // with Spotify connected, Halftone itself is the player
+  if (now.title || (sp.spotify.user && (sp.here.ready || sp.here.start))) return []; // with Spotify connected, Halftone itself is the player
   return app() ? [go(localStorage.playIn), again('Another app')] : [go('spotify'), go('youtube')];
 }
 let shown = '';
 function paint() {
-  const state = [step, lost, !!now.title, localStorage.playIn, sp.spotify.user && sp.here.ready].join(); if (state === shown) return; shown = state; // songs report several times a second
+  const state = [step, lost, !!now.title, localStorage.playIn, sp.spotify.user && (sp.here.ready || !!sp.here.start)].join(); if (state === shown) return; shown = state; // songs report several times a second
   document.body.classList.toggle('first', first());
   $('choices').hidden = step !== 'ask'; $('begin-wait').hidden = step !== 'wait' || lost; $('begin-acts').replaceChildren(...acts());
 }

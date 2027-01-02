@@ -126,8 +126,8 @@ export async function months() {
 /** What you played on this PC, with its covers: the latest songs, and the ones you played most this month. */
 export async function history() {
   const [songs, list] = await Promise.all([ask('prints', 'getAll'), ask('listens', 'getAll')]), by = new Map(songs.map(p => [p.id, p]));
-  const card = p => { const art = p.art && Object.assign(document.createElement('canvas'), { width: ART, height: ART }); art?.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(p.art), ART, ART), 0, 0); return { title: p.title, artist: p.artist, art }; };
-  return { latest: songs.sort((a, b) => b.at - a.at).slice(0, 12).map(card), most: tally(list, by, Date.now() - 30 * DAY).songs.slice(0, 8).map(s => by.get(`${s.title}\n${s.artist}`)).filter(Boolean).map(card) };
+  const card = p => { const art = p.art && Object.assign(document.createElement('canvas'), { width: ART, height: ART }); art?.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(p.art), ART, ART), 0, 0); return { title: p.title, artist: p.artist, art, times: p.times }; };
+  return { latest: songs.sort((a, b) => b.at - a.at).slice(0, 12).map(card), most: tally(list, by, Date.now() - 30 * DAY).songs.slice(0, 8).map(s => ({ ...by.get(`${s.title}\n${s.artist}`), times: s.times })).filter(p => p.title).map(card) };
 }
 /** Called when the page opens. */
 export async function openPrints() {

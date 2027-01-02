@@ -1437,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "halftone"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "discord-rich-presence",
@@ -1448,7 +1448,9 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

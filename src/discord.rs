@@ -7,7 +7,7 @@ use tauri::State;
 
 /// The open connection and the application id it was opened for.
 #[derive(Default)]
-pub struct Discord(Mutex<Option<(String, DiscordIpcClient)>>);
+pub struct Discord(pub Mutex<Option<(String, DiscordIpcClient)>>);
 
 /// `activity: None` clears the status.
 #[tauri::command(async)]

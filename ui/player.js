@@ -2,7 +2,7 @@
 import { on, emit, invoke, hands } from './core.js';
 import { spotify, here, token } from './spotify.js';
 
-let player = null;
+let player = null, begun = false;
 /** Tells the rest of Halftone exactly where this player is. s is null when the music is on another device. */
 function report(s) {
   const t = s?.track_window?.current_track, had = here.song; here.song = t?.name || '';
@@ -13,9 +13,9 @@ function report(s) {
 }
 setInterval(() => { if (here.ready) player?.getCurrentState().then(report).catch(() => {}); }, 1000);
 function begin() {
-  let done; here.id = new Promise(r => { done = r; }); setTimeout(() => { if (spotify.user && !here.ready && !here.why) fail('Spotify’s built-in player did not answer, so the Spotify app will be used.'); }, 12000);
+  begun = true; here.start = null; let done; here.id = new Promise(r => { done = r; }); setTimeout(() => { if (spotify.user && !here.ready && !here.why) fail('Spotify’s built-in player did not answer, so the Spotify app will be used.'); }, 12000);
   here.why = '';
-  const fail = why => { here.why = why; here.ready = false; here.id = Promise.resolve(''); done(''); emit('player'); };
+  const fail = why => { begun = false; here.why = why; here.ready = false; here.id = Promise.resolve(''); done(''); emit('player'); };
   globalThis.onSpotifyWebPlaybackSDKReady = () => {
     player = here.player = new globalThis.Spotify.Player({ name: 'Halftone', volume: here.volume, enableMediaSession: true, getOAuthToken: cb => token().then(cb, e => fail(e.message)) });
     player.addListener('ready', e => { here.ready = true; here.id = Promise.resolve(e.device_id); done(e.device_id); here.why = ''; emit('player'); });
@@ -31,8 +31,9 @@ function begin() {
   document.head.append(Object.assign(document.createElement('script'), { src: 'https://sdk.scdn.co/spotify-player.js', onerror: () => fail('Spotify’s player could not be loaded, so the Spotify app will be used.') }));
 }
 on('spotify', () => {
-  if (!spotify.user) { player?.disconnect(); player = here.player = null; report(null); here.ready = here.ask = false; here.id = Promise.resolve(''); return; }
-  if (player) return;
+  if (!spotify.user) { player?.disconnect(); player = here.player = here.start = null; begun = false; report(null); here.ready = here.ask = false; here.id = Promise.resolve(''); return; }
+  if (player || begun) return;
   if (spotify.scope && !spotify.scope.includes('streaming')) { here.ask = true; return; }
-  begin();
+  if (spotify.user.product && spotify.user.product !== 'premium') { here.why = 'The built-in player needs Spotify Premium, so the Spotify app will be used.'; return emit('player'); }
+  here.start = begin; // it brings a browser's whole copy protection along, so it waits for the first song you play from here
 });

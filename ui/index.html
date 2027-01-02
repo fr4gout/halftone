@@ -31,10 +31,10 @@
     <p id="begin-wait" role="status" hidden><i></i><i></i><i></i><span class="sr">Waiting for a song</span></p><p class="acts" id="begin-acts"></p></div></div>
   <p id="home-say" role="status"></p>
   <p class="acts" id="recap-ready" hidden><button class="do"></button></p>
-  <section id="flow" hidden><div class="name"><h3></h3><div><button id="flow-back" aria-label="Scroll back"></button><button id="flow-on" aria-label="Scroll on"></button></div></div><div class="items"></div></section>
+  <section id="flow" hidden><div class="name"><h3></h3><div><button id="flow-back" aria-label="Scroll back"></button><button id="flow-on" aria-label="Scroll on"></button></div></div><div class="items"></div><p id="flow-name" aria-hidden="true"></p></section>
   <section id="join" hidden><p>Connect Spotify and this page fills with your albums, playlists, top songs and queue. Connect Discord and friends see what you play.</p><div><button class="do" id="join-go">Connect Spotify</button><button class="do" id="join-dc">Connect Discord</button></div></section>
-  <section id="shelves" hidden><h3></h3><div class="items"></div></section>
   <div class="pair"><section id="repeat-list" hidden><h3></h3><div class="items"></div></section><section id="upnext" hidden><h3>next in queue</h3><div class="items"></div></section></div>
+  <section id="shelves" hidden><h3></h3><div class="items"></div></section>
   <section id="artists" hidden><h3></h3><div class="items"></div></section>
 </main>
 <main id="prints">
@@ -55,14 +55,13 @@
 <div id="shade"></div>
 <section id="deck" aria-label="Player controls">
   <button id="cover-key" aria-label="Show cover and lyrics" title="Show cover and lyrics"><canvas id="cover-small" aria-hidden="true"></canvas></button>
-  <h2 id="title2"></h2><p id="artist2"></p>
+  <div class="what"><h2 id="title2"></h2><button id="like" aria-label="Save to Liked Songs" hidden></button></div><p id="artist2"></p>
   <div class="keys">
     <button id="shuffle" aria-label="Shuffle"></button>
     <button id="prev" aria-label="Previous track"></button>
     <button id="toggle" aria-label="Play or pause"><canvas id="key" aria-hidden="true"></canvas></button>
     <button id="next" aria-label="Next track"></button>
     <button id="repeat" aria-label="Repeat"></button>
-    <button id="like" aria-label="Save to Liked Songs" hidden></button>
   </div>
   <div class="strip">
     <time id="elapsed">0:00</time>
@@ -98,12 +97,14 @@
     <fieldset class="row"><legend>Without Spotify connected, open songs in</legend><div class="pick"><label><input type="radio" name="playin" value="">what’s playing</label><label><input type="radio" name="playin" value="spotify">Spotify</label><label><input type="radio" name="playin" value="youtube">YouTube Music</label></div></fieldset></section>
   <section><h3>Desktop widget</h3>
     <fieldset class="row"><legend>When Halftone is minimized, show it</legend><div class="pick"><label><input type="radio" name="widget" value="desktop">on the desktop</label><label><input type="radio" name="widget" value="top">over every app</label><label><input type="radio" name="widget" value="off">never</label></div></fieldset>
-    <label class="row">Start with Windows, minimized<input type="checkbox" role="switch" id="boot"></label></section>
+    <label class="row">Open Halftone with Windows, minimized<input type="checkbox" role="switch" id="boot"></label></section>
   <section><h3>Live wallpaper</h3>
     <label class="row">Music behind the desktop icons<input type="checkbox" role="switch" id="wall-on"></label>
     <div id="wall-more" hidden>
       <fieldset class="row"><legend>Show</legend><div class="pick"><label><input type="radio" name="wall-look" value="paper">my wallpaper in dots</label><label><input type="radio" name="wall-look" value="cover">the big cover</label></div></fieldset>
       <label class="row">Lyrics on the wallpaper<input type="checkbox" role="switch" id="wall-words"></label>
+      <fieldset class="row" id="wall-screens" hidden><legend>Lyrics and buttons on the</legend><div class="pick"></div></fieldset>
+      <label class="row">Start with Windows, also without Halftone<input type="checkbox" role="switch" id="wall-boot"></label>
       <div id="wall-sides"><fieldset class="row"><legend>Song and buttons on the</legend><div class="pick"><label><input type="radio" name="wall-side" value="left">left</label><label><input type="radio" name="wall-side" value="right">right</label></div></fieldset></div></div>
     <div class="row"><p id="wall-say" role="status">Your own wallpaper stays as it is, and comes back when you turn this off.</p></div></section>
   <section><h3>Cover</h3>

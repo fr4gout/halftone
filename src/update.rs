@@ -28,6 +28,11 @@ pub async fn update_find(app: AppHandle, ready: State<'_, Ready>) -> Result<Opti
     Ok(Some(version))
 }
 
+/// Whether an update is only waiting for Halftone to close.
+pub fn waiting(app: &AppHandle) -> bool {
+    app.state::<Ready>().0.lock().unwrap().is_some()
+}
+
 /// Installs what is waiting, if anything. On success Halftone closes and this never returns.
 pub fn install(app: &AppHandle, reopen: bool) -> Result<(), String> {
     let waiting = app.state::<Ready>().0.lock().unwrap().take();

@@ -195,14 +195,14 @@ async function loadCover() {
   if (bytes?.getContext || bytes?.byteLength) {
     if (painted === now.cover) return; // next song, same album
     const v = now.cover, img = bytes.getContext ? bytes : await createImageBitmap(new Blob([bytes])).catch(() => null);
-    if (run !== artRun) return;
+    if (run !== artRun) return img?.close?.();
     if (img) { painted = v; return paint(img); }
   }
   // Players often send artwork a moment late; that starts a new run and cancels this one.
   if (now.title) await new Promise(r => setTimeout(r, 1200));
   if (run !== artRun) return;
   const img = now.title ? await findArt().catch(() => null) : null;
-  if (run !== artRun) return;
+  if (run !== artRun) return img?.close?.();
   painted = -1; paint(img);
 }
 
@@ -263,7 +263,7 @@ function paint(img) {
   if (img) {
     const s = Math.min(img.width, img.height);
     g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.imageSmoothingQuality = 'high';
-    g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n);
+    g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n); img.close?.(); // decoded pictures are large, and the browser is in no hurry to collect them
   } else if (key.trim()) invent(g, n, key.trim()); else logo(g, n);
   const d = g.getImageData(0, 0, n, n), p = d.data, lum = [];
   for (let i = 0; i < p.length; i += 4) lum.push(p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11);
@@ -306,5 +306,5 @@ export const lyricTime = () => clock() + nudge();
 export async function start() {
   if (!T) { demo = await import('./demo.js'); demo.run(receive, b => { fft.set(b); emit('fft'); }); return; }
   T.event.listen('now', e => receive(e.payload));
-  T.event.listen('fft', e => { fft.set(e.payload); emit('fft'); });
+  T.event.listen('fft', e => { fft.set(e.payload); emit('fft'); }, { target: T.webviewWindow.getCurrentWebviewWindow().label }); // by name, so Rust can leave out the windows nobody sees
 }

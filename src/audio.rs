@@ -8,7 +8,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, EventTarget};
 
 const N: usize = 2048;
 const BANDS: usize = 48;
@@ -94,7 +94,10 @@ pub fn listen(app: AppHandle) {
                     None if quiet == 7 => vec![0.0; BANDS],
                     None => continue,
                 };
-                let _ = app.emit("fft", out);
+                // Only the windows that show it. Silence goes to all of them, so none is left with an old sound.
+                let _ = app.emit_filter("fft", out, |to| {
+                    matches!(to, EventTarget::AnyLabel { label } if quiet > 0 || crate::hears(label))
+                });
             }
         }
         thread::sleep(Duration::from_secs(1));
